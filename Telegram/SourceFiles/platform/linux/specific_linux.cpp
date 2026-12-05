@@ -763,12 +763,14 @@ void start() {
 				+ cExeName();
 		}
 
+		// nanoGram: its own app id, so the desktop shows nanoGram's launcher
+		// and icon instead of Telegram Desktop's.
 		if (!Core::UpdaterDisabled()) {
-			return u"org.telegram.desktop._%1"_q.arg(
+			return u"nanogram._%1"_q.arg(
 				Core::Launcher::Instance().instanceHash().constData());
 		}
 
-		return u"org.telegram.desktop"_q;
+		return u"nanogram"_q;
 	}());
 
 	LOG(("App ID: %1").arg(QGuiApplication::desktopFileName()));
