@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_content_widget.h"
 
+#include "ui/widgets/buttons.h"
+
 #include "api/api_who_reacted.h"
 #include "boxes/peer_list_box.h"
 #include "data/data_chat.h"
@@ -157,9 +159,18 @@ bool ContentWidget::isStackBottom() const {
 	return _isStackBottom;
 }
 
+bool ContentWidget::materialPage() const {
+	const auto type = _controller->section().type();
+	return (type == Section::Type::Settings)
+		|| (type == Section::Type::Profile);
+}
+
 void ContentWidget::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
-	if (_paintPadding.isNull()) {
+	if (materialPage()) {
+		// nanoGram: Material 3 settings on the surface container.
+		p.fillRect(e->rect(), Ui::Material::PageBg());
+	} else if (_paintPadding.isNull()) {
 		p.fillRect(e->rect(), _bg);
 	} else {
 		const auto &r = e->rect();
@@ -182,6 +193,10 @@ Ui::RpWidget *ContentWidget::doSetInnerWidget(
 			std::move(inner),
 			_innerWrap ? _innerWrap->padding() : style::margins()));
 	_innerWrap->move(0, 0);
+	if (materialPage()) {
+		Ui::Material::MarkPage(this);
+		updateInnerPadding();
+	}
 
 	setupSwipeHandler(_innerWrap);
 
@@ -299,7 +314,9 @@ void ContentWidget::applyAdditionalScroll(int additionalScroll) {
 void ContentWidget::updateInnerPadding() {
 	const auto addedToBottom = std::max(_additionalScroll, _addedHeight);
 	const auto reserve = _innerTopReserve.current();
-	_innerWrap->setPadding({ 0, reserve, 0, addedToBottom });
+	// Material 3 lists keep 16px margins from the window edges.
+	const auto side = materialPage() ? st::materialListMargin : 0;
+	_innerWrap->setPadding({ side, reserve, side, addedToBottom });
 }
 
 void ContentWidget::setInnerTopReserve(int reserve) {

@@ -6619,7 +6619,9 @@ QRect Message::countGeometry() const {
 		}
 	}
 	if (contentWidth < availableWidth
-		&& delegate()->elementChatMode() != ElementChatMode::Wide) {
+		&& (delegate()->elementChatMode() != ElementChatMode::Wide
+			|| (outbg
+				&& Nano::CurrentChatStyle() == Nano::ChatStyle::Concept))) {
 		if (outbg) {
 			contentLeft += availableWidth - contentWidth;
 		} else if (centeredView) {

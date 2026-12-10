@@ -383,7 +383,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"main/nanogram"_q,
 		.title = rpl::single(Nano::Text("Настройки nanoGram", "nanoGram settings")),
-		.icon = { &st::menuIconChangeColors },
+		.icon = { &st::menuIconNanoGram },
 		.onClick = [=] { showOther(Nano::SettingsId()); },
 		.keywords = { u"nanogram"_q, u"icon"_q, u"seconds"_q, u"id"_q },
 	});

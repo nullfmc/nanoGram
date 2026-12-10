@@ -53,6 +53,7 @@ menuIconUnarchive: icon {{ "menu/unarchive", menuIconColor }};
 menuIconMarkRead: icon {{ "menu/read", menuIconColor }};
 menuIconMarkUnread: icon {{ "menu/unread", menuIconColor }};
 menuIconChangeColors: icon {{ "menu/colors", menuIconColor }};
+menuIconNanoGram: icon {{ "menu/nanogram", menuIconColor }};
 menuIconExport: icon {{ "menu/export", menuIconColor }};
 menuIconClear: icon {{ "menu/clear", menuIconColor }};
 menuIconManage: icon {{ "menu/manage", menuIconColor }};

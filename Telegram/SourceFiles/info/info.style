@@ -1373,3 +1373,6 @@ peerQrEmojiStripSkip: 34px;
 peerQrEmojiStripSize: 26px;
 peerQrEmojiStripPadding: 9px;
 peerQrEmojiStripBottom: 18px;
+
+// nanoGram: Material 3 settings, side margins of the segmented lists.
+materialListMargin: 16px;
