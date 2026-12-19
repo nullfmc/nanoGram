@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_session.h"
 
+#include "nano/nano_hack.h"
+
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "main/main_app_config.h"
@@ -3387,6 +3389,10 @@ void Session::processMessagesDeleted(
 			affected->unknownMessageDeleted(messageId.v);
 		}
 	}
+	toDestroy.erase(ranges::remove_if(toDestroy, [](
+			not_null<HistoryItem*> item) {
+		return Nano::KeepDeletedItem(item);
+	}), end(toDestroy));
 	if (!toDestroy.empty()) {
 		notifyItemsAboutToBeDestroyed(toDestroy);
 		for (const auto &item : toDestroy) {
@@ -3411,6 +3417,10 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 			historiesToCheck.emplace(history);
 		}
 	}
+	toDestroy.erase(ranges::remove_if(toDestroy, [](
+			not_null<HistoryItem*> item) {
+		return Nano::KeepDeletedItem(item);
+	}), end(toDestroy));
 	if (!toDestroy.empty()) {
 		notifyItemsAboutToBeDestroyed(toDestroy);
 		for (const auto &item : toDestroy) {

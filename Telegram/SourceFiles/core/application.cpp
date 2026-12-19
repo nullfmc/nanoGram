@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 
 #include "nano/nano_appearance.h"
+#include "nano/nano_badges.h"
+#include "nano/nano_plugins.h"
 
 #include "data/data_abstract_structure.h"
 #include "data/data_channel.h"
@@ -324,6 +326,7 @@ void Application::run() {
 	style::internal::StartFonts();
 	Nano::ApplyAnimationMode();
 	Nano::StartAppearance();
+	Nano::StartBadges();
 
 	Test::ApplyStartupOverrides();
 
@@ -396,6 +399,9 @@ void Application::run() {
 	// Check now to avoid re-entrance later.
 	[[maybe_unused]] const auto &webviewAvailability
 		= Core::CachedWebviewAvailability();
+
+	Nano::RunBadgesSplash();
+	Nano::StartPlugins();
 
 	_savedWindows = std::make_unique<Window::SavedWindows>(this);
 

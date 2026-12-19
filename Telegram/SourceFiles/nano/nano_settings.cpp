@@ -18,6 +18,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "nano/nano_appearance.h"
 #include "nano/nano_icon_picker.h"
 #include "nano/nano_options.h"
+#include "nano/nano_plugins.h"
+#include "nano/nano_plugins_ui.h"
+#include "ui/text/text_utilities.h"
+#include "styles/style_menu_icons.h"
+
+#include <QtGui/QDesktopServices>
 #include "settings/settings_common.h"
 #include "ui/abstract_button.h"
 #include "ui/painter.h"
@@ -510,6 +516,32 @@ void SettingsSection::setupContent() {
 		"В уже загруженных сообщениях они появятся после перезапуска.",
 		"Reopen a chat or profile to see the changes. "
 		"Loaded messages will update after a restart.")));
+
+	Ui::AddSkip(content);
+	Ui::AddSubsectionTitle(content, rpl::single(u"nanoHack"_q));
+	AddOption(
+		content,
+		Text("Сохранять удалённые сообщения", "Keep deleted messages"),
+		Option::KeepDeleted);
+	AddOption(
+		content,
+		Text("Сохранять историю изменений", "Keep edit history"),
+		Option::KeepEdits);
+	Ui::AddSkip(content);
+	Ui::AddDividerText(content, rpl::single(Text(
+		"Удалённые собеседником сообщения остаются в чате с пометкой "
+		"«удалено», а у изменённых в меню появляется «История изменений». "
+		"Всё хранится только до закрытия nanoGram и только у тебя.",
+		"Messages deleted by others stay in the chat marked \"deleted\", "
+		"edited ones get \"Edit history\" in the menu. "
+		"Kept only until nanoGram is closed and only on this device.")));
+
+	Ui::AddSkip(content);
+	Ui::AddSubsectionTitle(
+		content,
+		rpl::single(Text("Плагины", "Plugins")));
+	AddPluginsButton(content, showOtherMethod());
+	Ui::AddSkip(content);
 
 	Ui::ResizeFitChild(this, content);
 }

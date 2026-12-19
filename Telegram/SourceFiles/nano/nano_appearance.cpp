@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "nano/nano_appearance.h"
 
+#include "nano/nano_plugins.h"
+
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "main/main_session.h"
@@ -374,6 +376,7 @@ void ApplyAccentWallpaper() {
 
 void AdjustIncomingBubbles() {
 	if (CurrentChatStyle() != ChatStyle::Concept) {
+		ApplyPluginColors();
 		return;
 	}
 	const auto mix = [](QColor a, QColor b, float64 part) {
@@ -397,6 +400,7 @@ void AdjustIncomingBubbles() {
 	// a secondary tone of the accent, own bubbles stay saturated
 	set("msgInBg", dark ? 0.22 : 0.16);
 	set("msgInBgSelected", dark ? 0.32 : 0.26);
+	ApplyPluginColors();
 }
 
 void ToggleDarkThemeSmooth(not_null<Window::Controller*> window) {

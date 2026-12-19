@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "nano/nano_options.h"
 #include "nano/nano_appearance.h"
+#include "nano/nano_badges.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/abstract_button.h"
@@ -1729,6 +1730,9 @@ Section DetailsFiller::makeInfo() {
 			rpl::single(TextWithEntities{ Nano::PeerIdText(_peer) }),
 			Nano::Text("Копировать ID", "Copy ID"));
 	}
+	addInfoLine(
+		rpl::single(Nano::Text("Бейджи nanoGram", "nanoGram badges")),
+		Nano::BadgeTitlesValue(_peer));
 	if (const auto user = _peer->asUser()) {
 		if (user->session().supportMode()) {
 			addInfoLineGeneric(

@@ -14,6 +14,8 @@ namespace Nano {
 enum class Option {
 	MessageSeconds,
 	ProfileId,
+	KeepDeleted,
+	KeepEdits,
 };
 
 [[nodiscard]] bool Enabled(Option option);

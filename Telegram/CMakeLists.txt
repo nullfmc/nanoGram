@@ -33,6 +33,7 @@ include(cmake/lib_fido2.cmake)
 include(cmake/lib_zxcvbn.cmake)
 include(cmake/lib_litehtml.cmake)
 include(cmake/lib_quickjs.cmake)
+include(cmake/lib_lua.cmake)
 include(cmake/lib_widget_renderer.cmake)
 include(cmake/lib_widget_sandbox.cmake)
 include(cmake/td_export.cmake)
@@ -83,6 +84,7 @@ PRIVATE
     tdesktop::lib_fido2
     tdesktop::lib_litehtml
     tdesktop::lib_quickjs
+    nanogram::lib_lua
     tdesktop::lib_widget_renderer
     tdesktop::lib_widget_sandbox
     tdesktop::lib_tgcalls
@@ -1760,6 +1762,14 @@ PRIVATE
     nano/nano_app_icon.cpp
     nano/nano_app_icon.h
     nano/nano_appearance.cpp
+    nano/nano_badges.cpp
+    nano/nano_badges.h
+    nano/nano_hack.cpp
+    nano/nano_hack.h
+    nano/nano_plugins.cpp
+    nano/nano_plugins.h
+    nano/nano_plugins_ui.cpp
+    nano/nano_plugins_ui.h
     nano/nano_appearance.h
     nano/nano_icon_picker.cpp
     nano/nano_icon_picker.h

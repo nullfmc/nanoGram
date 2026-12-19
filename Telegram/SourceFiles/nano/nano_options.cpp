@@ -19,10 +19,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Nano {
 namespace {
 
-constexpr auto kCount = 2;
+constexpr auto kCount = 4;
 constexpr auto kNames = std::array<const char*, kCount>{
 	"message_seconds",
 	"profile_id",
+	"keep_deleted",
+	"keep_edits",
 };
 
 [[nodiscard]] QString StoragePath() {
@@ -31,12 +33,16 @@ constexpr auto kNames = std::array<const char*, kCount>{
 
 [[nodiscard]] std::array<bool, kCount> &Values() {
 	static auto result = [] {
-		auto values = std::array<bool, kCount>{ { true, true } };
+		auto values = std::array<bool, kCount>{ { true, true, false, false } };
 		auto file = QFile(StoragePath());
 		if (file.open(QIODevice::ReadOnly)) {
 			const auto data = file.readAll();
 			for (auto i = 0; i != kCount; ++i) {
-				values[i] = !data.contains(QByteArray(kNames[i]) + "=0");
+				if (data.contains(QByteArray(kNames[i]) + "=0")) {
+					values[i] = false;
+				} else if (data.contains(QByteArray(kNames[i]) + "=1")) {
+					values[i] = true;
+				}
 			}
 		}
 		return values;

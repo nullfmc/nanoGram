@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
 
+#include "nano/nano_plugins.h"
+
 #include "api/api_authorizations.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_blocked_peers.h"
@@ -4779,6 +4781,9 @@ void ApiWrap::sendMessage(
 		std::optional<MsgId> localMessageId) {
 	const auto history = message.action.history;
 	const auto peer = history->peer;
+	if (!Nano::ProcessOutgoing(peer, message.textWithTags)) {
+		return;
+	}
 	const auto &textWithTags = message.textWithTags;
 
 	auto action = message.action;

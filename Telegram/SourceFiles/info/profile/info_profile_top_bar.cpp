@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_status_label.h"
 #include "info/profile/info_profile_top_bar_action_button.h"
 #include "info/profile/info_profile_values.h"
+#include "nano/nano_badges.h"
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_menu_item.h"
@@ -518,6 +519,16 @@ TopBar::TopBar(
 
 	_title->setContextCopyText(tr::lng_profile_copy_fullname(tr::now));
 	_title->setSelectable(true);
+	if (!_savedMessages && !_key.topic()) {
+		_nanoBadges = Nano::CreateBadgesRow(
+			this,
+			_peer,
+			_title->st().style.font->height);
+		_nanoBadges->widthValue(
+		) | rpl::skip(1) | rpl::on_next([=] {
+			updateLabelsPosition();
+		}, _nanoBadges->lifetime());
+	}
 
 	auto badgeUpdates = rpl::producer<rpl::empty_value>();
 	if (_badge) {
@@ -2022,6 +2033,9 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 	if (verifiedWidget || badgeWidget) {
 		badgesWidth += st::infoVerifiedCheckPosition.x();
 	}
+	if (_nanoBadges) {
+		badgesWidth += _nanoBadges->width();
+	}
 	const auto titleWidth = width()
 		- interpolatedPadding
 		- reservedRight
@@ -2054,6 +2068,9 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 		totalElementsWidth += st::infoVerifiedCheckPosition.x();
 	}
 	totalElementsWidth += botVerifySkip;
+	if (_nanoBadges) {
+		totalElementsWidth += _nanoBadges->width();
+	}
 
 	auto titleLeft = anim::interpolate(
 		titleMostLeft,
@@ -2078,6 +2095,16 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 			badgeLeft + (badgeWidget ? badgeWidget->width() : 0),
 			badgeTop,
 			badgeBottom);
+	}
+	if (_nanoBadges) {
+		const auto skip = (badgeWidget ? badgeWidget->width() : 0)
+			+ (verifiedWidget ? verifiedWidget->width() : 0)
+			+ ((badgeWidget || verifiedWidget)
+				? st::infoVerifiedCheckPosition.x()
+				: 0);
+		_nanoBadges->move(
+			badgeLeft + skip,
+			badgeTop + (_title->height() - _nanoBadges->height()) / 2);
 	}
 }
 
