@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "nano/nano_appearance.h"
 #include "nano/nano_options.h"
+#include "nano/nano_sections.h"
 #include "boxes/contacts_box.h"
 #include "calls/calls_box_controller.h"
 
@@ -42,6 +43,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/power_saving.h"
 #include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
+#include "ui/widgets/side_bar_button.h"
+#include "ui/effects/animations.h"
+#include "ui/painter.h"
 #include "boxes/filters/edit_filter_box.h"
 #include "boxes/choose_filter_box.h"
 #include "boxes/premium_limits_box.h"
@@ -145,34 +149,128 @@ void FiltersMenu::setup() {
 		p.drawRect(clip);
 	}, _outer.lifetime());
 
-	// nanoGram: navigation like in the concept, below the folders
+	// nanoGram: Material 3 navigation rail below the folders. The active
+	// indicator is painted here and slides between the items.
 	const auto rail = Ui::CreateChild<Ui::VerticalLayout>(&_outer);
 	if (Nano::NavigationRail()) {
-		const auto add = [&](const QString &text, const style::icon &icon, Fn<void()> click) {
+		struct RailState {
+			std::vector<Ui::SideBarButton*> buttons;
+			int active = 0;
+			QRect from;
+			QRect to;
+			Ui::Animations::Simple slide;
+		};
+		const auto state = rail->lifetime().make_state<RailState>();
+		const auto lerp = [](QRect a, QRect b, float64 t) {
+			return QRect(
+				anim::interpolate(a.x(), b.x(), t),
+				anim::interpolate(a.y(), b.y(), t),
+				anim::interpolate(a.width(), b.width(), t),
+				anim::interpolate(a.height(), b.height(), t));
+		};
+		const auto indicatorRect = [=](int index) {
+			const auto button = state->buttons[index];
+			return button->nanoIndicatorRect().translated(button->pos());
+		};
+		const auto setActive = [=](int index, bool animated) {
+			if (index < 0 || index >= int(state->buttons.size())) {
+				return;
+			}
+			const auto was = state->active;
+			for (auto i = 0; i != int(state->buttons.size()); ++i) {
+				state->buttons[i]->setActive(i == index);
+			}
+			state->active = index;
+			const auto now = indicatorRect(index);
+			if (animated && was != index && state->to.isValid()) {
+				const auto progress = state->slide.value(1.);
+				state->from = lerp(state->from, state->to, progress);
+				state->to = now;
+				state->slide.stop();
+				state->slide.start(
+					[=] { rail->update(); },
+					0.,
+					1.,
+					420,
+					[](float64 delta, float64 dt) {
+					// nanoGram: Material 3 Expressive spatial spring
+					return delta * (1. - std::exp(-5. * dt) * std::cos(4.6 * dt));
+				});
+			} else {
+				state->from = state->to = now;
+				rail->update();
+			}
+		};
+		const auto add = [&](
+				const QString &text,
+				const style::icon &icon,
+				const style::icon &iconActive,
+				Fn<void()> click) {
 			const auto button = rail->add(object_ptr<Ui::SideBarButton>(
 				rail,
 				TextWithEntities{ text },
-				st::windowFiltersButton));
-			button->setIconOverride(&icon, &icon);
+				st::windowNanoRailButton));
+			button->setIconOverride(&icon, &iconActive);
+			button->setNanoExternalIndicator(true);
 			button->setClickedCallback(std::move(click));
+			state->buttons.push_back(button);
 		};
 		const auto session = _session;
-		add(Nano::Text("Контакты", "Contacts"), st::menuIconUserShow, [=] {
-			session->show(PrepareContactsBox(session));
+		add(Nano::Text("Чаты", "Chats"), st::windowNanoRailChats, st::windowNanoRailChatsActive, [=] {
+			setActive(0, true);
+			session->clearSectionStack();
 		});
-		add(Nano::Text("Звонки", "Calls"), st::menuIconPhone, [=] {
-			::Calls::ShowCallsBox(session);
+		add(Nano::Text("Контакты", "Contacts"), st::windowNanoRailContacts, st::windowNanoRailContactsActive, [=] {
+			setActive(1, true);
+			Nano::ShowContactsSection(session);
 		});
-		add(Nano::Text("Избранное", "Saved"), st::menuIconSavedMessages, [=] {
+		add(Nano::Text("Звонки", "Calls"), st::windowNanoRailCalls, st::windowNanoRailCallsActive, [=] {
+			setActive(2, true);
+			Nano::ShowCallsSection(session);
+		});
+		add(Nano::Text("Избранное", "Saved"), st::windowNanoRailSaved, st::windowNanoRailSavedActive, [=] {
+			setActive(3, true);
 			session->showPeerHistory(session->session().user());
 		});
-		add(Nano::Text("Настройки", "Settings"), st::menuIconSettings, [=] {
+		add(Nano::Text("Настройки", "Settings"), st::windowNanoRailSettings, st::windowNanoRailSettingsActive, [=] {
+			setActive(4, true);
 			session->showSettings();
 		});
 		const auto window = &_session->window();
-		add(Nano::Text("Тема", "Theme"), st::menuIconNightMode, [=] {
+		add(Nano::Text("Тема", "Theme"), st::windowNanoRailTheme, st::windowNanoRailThemeActive, [=] {
 			Nano::ToggleDarkThemeSmooth(window);
 		});
+		rail->paintRequest(
+		) | rpl::on_next([=] {
+			if (!state->to.isValid()) {
+				return;
+			}
+			auto p = QPainter(rail);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto r = lerp(
+				state->from,
+				state->to,
+				state->slide.value(1.));
+			const auto radius = state->buttons.front()->nanoIndicatorRadius();
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::sideBarBgActive);
+			p.drawRoundedRect(r, radius, radius);
+		}, rail->lifetime());
+		rail->widthValue(
+		) | rpl::filter([](int width) {
+			return width > 0;
+		}) | rpl::on_next([=] {
+			setActive(state->active, false);
+		}, rail->lifetime());
+		// follow what is open: Saved Messages or any other chat
+		session->activeChatValue(
+		) | rpl::on_next([=](const Dialogs::Key &key) {
+			const auto peer = key.peer();
+			if (!peer) {
+				return;
+			}
+			setActive(peer->isSelf() ? 3 : 0, true);
+		}, rail->lifetime());
 		rail->show();
 	}
 	_parent->heightValue(
@@ -181,10 +279,12 @@ void FiltersMenu::setup() {
 		_outer.setGeometry({ 0, 0, width, height });
 		_menu.resizeToWidth(width);
 		_menu.move(0, 0);
+		// nanoGram: Material 3 rail items sit at the top, under the menu
 		rail->resizeToWidth(width);
-		rail->move(0, height - rail->height());
+		rail->move(0, _menu.height() + style::ConvertScale(8));
+		const auto railBottom = rail->y() + rail->height();
 		_scroll.setGeometry(
-			{ 0, _menu.height(), width, height - _menu.height() - rail->height() });
+			{ 0, railBottom, width, std::max(height - railBottom, 0) });
 		_container->resizeToWidth(width);
 		_container->move(0, 0);
 	}, _outer.lifetime());

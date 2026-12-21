@@ -35,6 +35,16 @@ void SetUserpicShape(UserpicShape shape);
 // Masks a square image with the chosen shape.
 [[nodiscard]] QImage ApplyUserpicShape(QImage image);
 
+// Material 3 "cookie" shape for groups and channels.
+[[nodiscard]] bool CookieGroups();
+void SetCookieGroups(bool enabled);
+[[nodiscard]] QImage ApplyCookieShape(QImage image);
+
+// Material You: the accent follows the chat wallpaper.
+[[nodiscard]] bool DynamicColor();
+void SetDynamicColor(bool enabled);
+void ApplyDynamicColor();
+
 [[nodiscard]] std::vector<QColor> MaterialAccents();
 [[nodiscard]] QColor CurrentAccent();
 void SetAccent(const QColor &color);

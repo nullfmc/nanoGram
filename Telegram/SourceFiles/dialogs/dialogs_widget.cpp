@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_widget.h"
 
 #include "nano/nano_appearance.h"
+#include "nano/nano_options.h"
+#include "nano/nano_sections.h"
 
 #include "base/call_delayed.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -68,6 +70,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_columns.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+#include "styles/style_menu_icons.h"
+#include "ui/widgets/popup_menu.h"
+#include "boxes/contacts_box.h"
 #include "window/window_slide_animation.h"
 #include "window/window_connecting_widget.h"
 #include "window/window_main_menu.h"
@@ -1043,6 +1048,7 @@ void Widget::setupScrollUpButton() {
 	trackScroll(_scrollToTop);
 	trackScroll(this);
 	updateScrollUpVisibility();
+	setupNanoFab();
 }
 
 void Widget::setupTouchChatPreview() {
@@ -1479,14 +1485,169 @@ void Widget::updateScrollUpPosition() {
 		0,
 		_scrollToTop->height() + st::connectingMargin.top(),
 		_scrollToTopShown.value(_scrollToTopIsShown ? 1. : 0.));
+	const auto fabSkip = (_nanoFab && !_nanoFab->isHidden())
+		? (_nanoFab->height() + style::ConvertScale(12))
+		: 0;
 	_scrollToTop->moveToRight(
 		st::historyToDownPosition.x(),
-		_scroll->height() - top);
+		_scroll->height() - top - fabSkip);
+	updateNanoFabPosition();
 	const auto shouldBeHidden
 		= !_scrollToTopIsShown && !_scrollToTopShown.animating();
 	if (shouldBeHidden != _scrollToTop->isHidden()) {
 		_scrollToTop->setVisible(!shouldBeHidden);
 	}
+}
+
+// nanoGram: Material 3 extended FAB "new chat" over the chat list.
+// Scrolling down shrinks it to a round icon button, scrolling up brings
+// the label back.
+void Widget::setupNanoFab() {
+	if (_layout == Layout::Child || !controller()->windowId().primary()) {
+		return;
+	}
+	const auto fab = Ui::CreateChild<Ui::AbstractButton>(_scroll.data());
+	_nanoFab = fab;
+	struct FabState {
+		Ui::Animations::Simple expand;
+		bool expanded = true;
+		int lastTop = 0;
+	};
+	const auto state = fab->lifetime().make_state<FabState>();
+	const auto text = Nano::Text("Новый чат", "New chat");
+	const auto font = st::semiboldFont;
+	const auto height = style::ConvertScale(56);
+	const auto pad = style::ConvertScale(16);
+	const auto &icon = st::windowNanoFabIcon;
+	const auto gap = style::ConvertScale(12);
+	const auto shadow = style::ConvertScale(4);
+	const auto expandedWidth = pad + icon.width() + gap + font->width(text) + pad;
+	const auto collapsedWidth = height;
+	const auto progress = [=] {
+		return state->expand.value(state->expanded ? 1. : 0.);
+	};
+	const auto relayout = [=] {
+		const auto w = anim::interpolate(
+			collapsedWidth,
+			expandedWidth,
+			progress());
+		fab->resize(w + 2 * shadow, height + 2 * shadow);
+		updateNanoFabPosition();
+		fab->update();
+	};
+	relayout();
+	fab->setAccessibleName(text);
+	fab->setPointerCursor(true);
+	fab->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(fab);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto r = QRectF(fab->rect()).marginsRemoved(
+			{ double(shadow), double(shadow) / 2, double(shadow), double(shadow) * 1.5 });
+		const auto radius = style::ConvertScale(16);
+		// soft elevation (level 3)
+		p.setPen(Qt::NoPen);
+		for (auto i = 3; i > 0; --i) {
+			p.setBrush(QColor(0, 0, 0, 10 * (4 - i)));
+			const auto grow = i * shadow / 3.;
+			p.drawRoundedRect(
+				r.adjusted(-grow / 2, 0, grow / 2, grow),
+				radius + grow / 2,
+				radius + grow / 2);
+		}
+		p.setBrush(st::sideBarBgActive);
+		p.drawRoundedRect(r, radius, radius);
+		if (fab->isOver() || fab->isDown()) {
+			auto layer = st::sideBarIconFgActive->c;
+			layer.setAlphaF(fab->isDown() ? 0.12 : 0.08);
+			p.setBrush(layer);
+			p.drawRoundedRect(r, radius, radius);
+		}
+		const auto t = progress();
+		// the icon moves from the center of the round button to the left
+		const auto iconX = anim::interpolate(
+			int(r.x() + (r.width() - icon.width()) / 2.),
+			int(r.x()) + pad,
+			t);
+		icon.paint(
+			p,
+			iconX,
+			int(r.y() + (r.height() - icon.height()) / 2),
+			fab->width());
+		if (t > 0.) {
+			p.save();
+			p.setClipRect(r);
+			p.setOpacity(t);
+			p.setPen(st::sideBarIconFgActive);
+			p.setFont(font);
+			p.drawText(
+				QRectF(iconX + icon.width() + gap, r.y(), expandedWidth, r.height()),
+				text,
+				style::al_left);
+			p.restore();
+		}
+	}, fab->lifetime());
+	fab->setClickedCallback([=] {
+		const auto window = controller();
+		_nanoFabMenu = base::make_unique_q<Ui::PopupMenu>(
+			this,
+			st::popupMenuWithIcons);
+		_nanoFabMenu->addAction(tr::lng_create_group_title(tr::now), [=] {
+			window->showNewGroup();
+		}, &st::menuIconGroups);
+		_nanoFabMenu->addAction(tr::lng_create_channel_title(tr::now), [=] {
+			window->showNewChannel();
+		}, &st::menuIconChannel);
+		_nanoFabMenu->addAction(tr::lng_menu_contacts(tr::now), [=] {
+			Nano::ShowContactsSection(window);
+		}, &st::menuIconUserShow);
+		_nanoFabMenu->popup(fab->mapToGlobal(QPoint(0, -style::ConvertScale(8)))
+			- QPoint(0, _nanoFabMenu->height()));
+	});
+	_scroll->scrollTopValue() | rpl::on_next([=](int top) {
+		const auto delta = top - state->lastTop;
+		const auto threshold = style::ConvertScale(6);
+		auto expanded = state->expanded;
+		if (top <= 0) {
+			expanded = true;
+		} else if (delta > threshold) {
+			expanded = false;
+		} else if (delta < -threshold) {
+			expanded = true;
+		} else {
+			return;
+		}
+		state->lastTop = top;
+		if (expanded != state->expanded) {
+			state->expanded = expanded;
+			state->expand.start(
+				relayout,
+				expanded ? 0. : 1.,
+				expanded ? 1. : 0.,
+				320,
+				[](float64 delta, float64 dt) {
+					// nanoGram: Material 3 Expressive spatial spring
+					return delta * (1. - std::exp(-5. * dt) * std::cos(4.6 * dt));
+				});
+		}
+	}, fab->lifetime());
+	_scroll->sizeValue() | rpl::on_next([=] {
+		updateScrollUpPosition();
+	}, fab->lifetime());
+	fab->show();
+	fab->raise();
+}
+
+void Widget::updateNanoFabPosition() {
+	if (!_nanoFab) {
+		return;
+	}
+	// only when the list is wide enough to show names
+	const auto visible = (_scroll->width() >= st::columnMinimalWidthLeft)
+		&& !_searchHasFocus;
+	_nanoFab->setVisible(visible);
+	_nanoFab->moveToRight(
+		style::ConvertScale(12),
+		_scroll->height() - _nanoFab->height() - style::ConvertScale(12));
 }
 
 void Widget::setupConnectingWidget() {

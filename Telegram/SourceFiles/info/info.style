@@ -916,11 +916,11 @@ editPeerUsernameFieldMargins: margins(22px, 0px, 22px, 0px);
 historyTopBarBack: IconButton(infoTopBarBack) {
 	width: 52px;
 }
-topBarHeight: 54px;
-topBarMenuPosition: point(-6px, 45px);
+topBarHeight: 64px; // nanoGram: Material 3 top app bar
+topBarMenuPosition: point(-6px, 55px);
 topBarMenuGroupCallSkip: 20px;
 topBarBack: icon {{ "title_back", lightButtonFg }};
-topBarArrowPadding: margins(39px, 8px, 17px, 8px);
+topBarArrowPadding: margins(39px, 12px, 17px, 12px);
 topBarNameRightPadding: 3px;
 topBarClearButton: RoundButton(defaultLightButton) {
 	width: -18px;
@@ -931,9 +931,9 @@ topBarSearch: IconButton {
 
 	icon: icon {{ "top_bar_search", menuIconFg }};
 	iconOver: icon {{ "top_bar_search", menuIconFgOver }};
-	iconPosition: point(4px, 11px);
+	iconPosition: point(4px, 16px);
 
-	rippleAreaPosition: point(0px, 7px);
+	rippleAreaPosition: point(0px, 12px);
 	rippleAreaSize: 40px;
 	ripple: defaultRippleAnimationBgOver;
 }
@@ -942,7 +942,7 @@ topBarCloseChoose: IconButton(topBarSearch) {
 	icon: icon {{ "info/info_close", boxTitleCloseFg }};
 	iconOver: icon {{ "info/info_close", boxTitleCloseFgOver }};
 	iconPosition: point(10px, -1px);
-	rippleAreaPosition: point(7px, 7px);
+	rippleAreaPosition: point(7px, 12px);
 }
 topBarSkip: -5px;
 topBarCallSkip: -1px;
@@ -951,9 +951,9 @@ topBarMenuToggle: IconButton(topBarSearch) {
 
 	icon: menuToggleIcon;
 	iconOver: menuToggleIconOver;
-	iconPosition: point(16px, 17px);
+	iconPosition: point(16px, 22px);
 
-	rippleAreaPosition: point(0px, 7px);
+	rippleAreaPosition: point(0px, 12px);
 }
 topBarCall: IconButton(topBarSearch) {
 	icon: icon {{ "top_bar_call", menuIconFg }};
@@ -962,7 +962,7 @@ topBarCall: IconButton(topBarSearch) {
 topBarGroupCall: IconButton(topBarSearch) {
 	icon: icon {{ "top_bar_group_call", menuIconFg }};
 	iconOver: icon {{ "top_bar_group_call", menuIconFgOver }};
-	iconPosition: point(4px, 12px);
+	iconPosition: point(4px, 17px);
 }
 topBarInfo: IconButton(topBarSearch) {
 	icon: icon {{ "top_bar_profile", menuIconFg }};

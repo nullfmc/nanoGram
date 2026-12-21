@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/chat_filters_tabs_slider.h"
 
 #include "ui/effects/ripple_animation.h"
+#include "ui/painter.h"
 #include "ui/widgets/side_bar_button.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_widgets.h"
@@ -248,6 +249,28 @@ void ChatsFiltersTabs::paintEvent(QPaintEvent *e) {
 	auto index = 0;
 	auto raisedIndex = -1;
 	auto activeHorizontalShift = 0;
+
+	// nanoGram: Material 3 pill behind the active folder, it slides with
+	// the selection (range is animated by the slider).
+	if (_st.barSnapToLabel && range.width > 0) {
+		const auto padX = style::ConvertScale(12);
+		const auto h = style::ConvertScale(32);
+		const auto cy = _st.labelTop + _st.labelStyle.font->height / 2.;
+		const auto left = std::max(range.left - padX, 0);
+		const auto right = std::min(range.left + range.width + padX, width());
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::sideBarBgActive);
+		const auto shift = (activeIndex >= 0
+			&& activeIndex < int(_sections.size()))
+			? _sections[activeIndex].horizontalShift
+			: 0;
+		p.drawRoundedRect(
+			QRectF(left + shift, cy - h / 2., right - left, h),
+			h / 2.,
+			h / 2.);
+	}
+
 	const auto drawSection = [&](Section &section) {
 		// const auto activeWidth = _st.barSnapToLabel
 		// 	? section.contentWidth
@@ -351,7 +374,7 @@ void ChatsFiltersTabs::paintEvent(QPaintEvent *e) {
 		index = raisedIndex;
 		drawSection(*_sections[raisedIndex].section);
 	}
-	if (_st.barSnapToLabel) {
+	if ((false) && _st.barSnapToLabel) {
 		const auto drawRect = [&](QRect rect, bool active) {
 			const auto &bar = active ? _barActive : _bar;
 			if (bar) {

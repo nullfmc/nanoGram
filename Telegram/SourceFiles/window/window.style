@@ -226,17 +226,17 @@ createThemeLink: InputField(defaultInputField) {
 	heightMin: 34px;
 }
 
-windowFiltersWidth: 72px;
+windowFiltersWidth: 80px;
 windowFiltersButton: SideBarButton(defaultSideBarButton) {
-	textTop: 40px;
-	textSkip: 6px;
-	minHeight: 62px;
+	textTop: 42px;
+	textSkip: 2px;
+	minHeight: 66px;
 	minTextWidth: 48px;
 	style: TextStyle(defaultTextStyle) {
 		font: font(11px semibold);
 	}
 	badgeStyle: TextStyle(defaultTextStyle) {
-		font: font(12px semibold);
+		font: font(11px semibold);
 	}
 	badgeSkip: 4px;
 	badgeHeight: 17px;
@@ -244,6 +244,26 @@ windowFiltersButton: SideBarButton(defaultSideBarButton) {
 	badgePosition: point(3px, 7px);
 	iconPosition: point(-1px, 6px);
 }
+// nanoGram: Material 3 navigation rail with Material Symbols
+windowNanoRailButton: SideBarButton(windowFiltersButton) {
+	iconPosition: point(-1px, 12px);
+	textTop: 42px;
+	minHeight: 68px;
+}
+windowNanoRailChats: icon {{ "nano/m3_chat", sideBarIconFg }};
+windowNanoRailChatsActive: icon {{ "nano/m3_chat_fill1", sideBarIconFgActive }};
+windowNanoRailContacts: icon {{ "nano/m3_person", sideBarIconFg }};
+windowNanoRailContactsActive: icon {{ "nano/m3_person_fill1", sideBarIconFgActive }};
+windowNanoRailCalls: icon {{ "nano/m3_call", sideBarIconFg }};
+windowNanoRailCallsActive: icon {{ "nano/m3_call_fill1", sideBarIconFgActive }};
+windowNanoRailSaved: icon {{ "nano/m3_bookmark", sideBarIconFg }};
+windowNanoRailSavedActive: icon {{ "nano/m3_bookmark_fill1", sideBarIconFgActive }};
+windowNanoRailSettings: icon {{ "nano/m3_settings", sideBarIconFg }};
+windowNanoRailSettingsActive: icon {{ "nano/m3_settings_fill1", sideBarIconFgActive }};
+windowNanoRailTheme: icon {{ "nano/m3_dark_mode", sideBarIconFg }};
+windowNanoRailThemeActive: icon {{ "nano/m3_dark_mode_fill1", sideBarIconFgActive }};
+windowNanoFabIcon: icon {{ "nano/m3_edit", sideBarIconFgActive }};
+
 windowFiltersButtonTextOnly: SideBarButton(windowFiltersButton) {
 	textTop: 15px;
 	minHeight: 44px;
@@ -254,16 +274,16 @@ windowFiltersButtonIconsOnly: SideBarButton(windowFiltersButton) {
 	minHeight: 54px;
 }
 windowFiltersMainMenu: SideBarButton(windowFiltersButton) {
-	icon: icon {{ "dialogs/dialogs_menu", sideBarIconFg }};
+	icon: icon {{ "nano/m3_menu", sideBarIconFg }};
 	iconPosition: point(-1px, -1px);
 	minHeight: 54px;
 }
 windowFiltersMainMenuUnread: icon {
-	{ "dialogs/dialogs_menu_unread", sideBarIconFg },
+	{ "nano/m3_menu", sideBarIconFg },
 	{ "dialogs/dialogs_menu_unread_dot", sideBarBadgeBg },
 };
 windowFiltersMainMenuUnreadMuted: icon {
-	{ "dialogs/dialogs_menu_unread", sideBarIconFg },
+	{ "nano/m3_menu", sideBarIconFg },
 	{ "dialogs/dialogs_menu_unread_dot", sideBarBadgeBgMuted },
 };
 windowFilterSmallItem: PeerListItem(defaultPeerListItem) {

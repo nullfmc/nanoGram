@@ -1769,6 +1769,8 @@ PRIVATE
     nano/nano_plugins.cpp
     nano/nano_plugins.h
     nano/nano_plugins_ui.cpp
+    nano/nano_sections.cpp
+    nano/nano_sections.h
     nano/nano_plugins_ui.h
     nano/nano_appearance.h
     nano/nano_icon_picker.cpp

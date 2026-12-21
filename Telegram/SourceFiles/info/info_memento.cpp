@@ -433,7 +433,10 @@ object_ptr<Ui::LayerWidget> Memento::createLayer(
 	const auto pruning = ranges::any_of(_prunedThreads, [](const auto &weak) {
 		return !weak.empty();
 	});
-	if (!pruning
+	// nanoGram: settings, profiles and the rest open on the right like a
+	// chat (Material 3 list-detail), not in a layer over a dimmed window.
+	if ((false)
+		&& !pruning
 		&& !hasDyingContent()
 		&& geometry.width() >= LayerWidget::MinimalSupportedWidth()) {
 		return object_ptr<LayerWidget>(controller, this);

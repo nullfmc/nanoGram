@@ -487,18 +487,24 @@ void PaintRow(
 	if (swipeTranslation) {
 		p.translate(swipeMirrored ? swipeTranslation : -swipeTranslation, 0);
 	}
-	if (context.active || context.selected) {
-		// nanoGram: Material pill instead of a full width highlight
-		p.fillRect(geometry, context.currentBg);
-		auto hq = PainterHighQualityEnabler(p);
-		const auto skip = style::ConvertScale(4);
-		const auto radius = style::ConvertScale(18);
-		p.setPen(Qt::NoPen);
-		p.setBrush(bg);
-		p.drawRoundedRect(
-			QRect(geometry).adjusted(skip, skip / 2, -skip, -skip / 2),
+	// nanoGram: Material 3 list item. Selection and hover are an inset
+	// rounded shape, the ripple stays inside it.
+	auto pill = QPainterPath();
+	{
+		const auto skipX = style::ConvertScale(8);
+		const auto skipY = style::ConvertScale(2);
+		const auto radius = style::ConvertScale(20);
+		pill.addRoundedRect(
+			QRectF(QRect(geometry).adjusted(skipX, skipY, -skipX, -skipY)),
 			radius,
 			radius);
+	}
+	if (context.active || context.selected) {
+		p.fillRect(geometry, context.currentBg);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(bg);
+		p.drawPath(pill);
 	} else {
 		p.fillRect(geometry, bg);
 	}
@@ -506,7 +512,10 @@ void PaintRow(
 		auto ripple = context.active
 			? st::dialogsRippleBgActive
 			: st::dialogsRippleBg;
+		p.save();
+		p.setClipPath(pill);
 		row->paintRipple(p, 0, 0, context.width, &ripple->c);
+		p.restore();
 	}
 
 	if (flags & Flag::SavedMessages) {

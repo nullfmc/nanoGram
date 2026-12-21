@@ -425,11 +425,21 @@ void SettingsSection::setupContent() {
 		Text("Обои под цвет акцента", "Wallpaper for the accent"),
 		AccentWallpapers(),
 		[](bool enabled) { SetAccentWallpapers(enabled); });
+	AddToggle(
+		content,
+		Text("Цвета из обоев (Material You)", "Colors from wallpaper (Material You)"),
+		DynamicColor(),
+		[](bool enabled) { SetDynamicColor(enabled); });
 	Ui::AddSkip(content);
 	Ui::AddSubsectionTitle(
 		content,
 		rpl::single(Text("Форма аватарок", "Profile photo shape")));
 	AddShapes(content);
+	AddToggle(
+		content,
+		Text("Группы и каналы в форме печенья", "Cookie shape for groups and channels"),
+		CookieGroups(),
+		[](bool enabled) { SetCookieGroups(enabled); });
 	Ui::AddSkip(content);
 	AddIconPicker(content);
 

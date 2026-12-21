@@ -41,6 +41,7 @@ enum class PeerUserpicShape : uint8 {
 	Circle,
 	Forum,
 	Monoforum,
+	Cookie, // nanoGram: groups and channels
 };
 
 struct PeerUserpicView {
@@ -52,7 +53,7 @@ struct PeerUserpicView {
 	std::shared_ptr<QImage> cloud;
 	base::weak_ptr<const EmptyUserpic> empty;
 	uint32 paletteVersion : 30 = 0;
-	uint32 shape : 2 = 0;
+	uint32 shape : 3 = 0;
 };
 
 [[nodiscard]] bool PeerUserpicLoading(const PeerUserpicView &view);

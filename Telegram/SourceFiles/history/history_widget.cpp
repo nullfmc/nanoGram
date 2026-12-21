@@ -11516,53 +11516,44 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 		controller()->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
 	p.fillRect(myrtlrect(0, backy, width(), backh), st::historyReplyBg);
 	{
-		// nanoGram: the buttons and the field paint their own background,
-		// so the pill is an outline drawn above them
-		auto outline = findChild<Ui::RpWidget*>(
-			u"nanoPill"_q,
-			Qt::FindDirectChildrenOnly);
-		const auto conceptStyle = (Nano::CurrentChatStyle() == Nano::ChatStyle::Concept)
-			&& _attachToggle
-			&& _tabbedSelectorToggle
-			&& !_attachToggle->isHidden();
-		if (conceptStyle && !outline) {
-			outline = Ui::CreateChild<Ui::RpWidget>(this);
-			outline->setObjectName(u"nanoPill"_q);
-			outline->setAttribute(Qt::WA_TransparentForMouseEvents);
-			const auto raw = outline;
-			outline->paintRequest(
-			) | rpl::on_next([=] {
-				auto q = QPainter(raw);
-				auto hq = PainterHighQualityEnabler(q);
-				auto color = st::windowBgActive->c;
-				color.setAlphaF(0.45);
-				const auto line = style::ConvertScale(1.5);
-				q.setPen(QPen(color, line));
-				q.setBrush(Qt::NoBrush);
-				const auto r = QRectF(raw->rect()).adjusted(line, line, -line, -line);
-				q.drawRoundedRect(r, r.height() / 2., r.height() / 2.);
-			}, raw->lifetime());
+		// nanoGram: Material 3 filled message field. The field and the
+		// emoji button paint with historyComposePillBg, so the pill behind
+		// them is seamless; the send button sits on a tonal circle.
+		if (const auto outline = findChild<Ui::RpWidget*>(
+				u"nanoPill"_q,
+				Qt::FindDirectChildrenOnly)) {
+			outline->hide();
 		}
-		if (outline) {
-			if (conceptStyle) {
-				const auto top = _field->y() - st::historySendPadding;
-				const auto height = fieldHeight() + 2 * st::historySendPadding;
-				const auto skip = style::ConvertScale(4);
-				const auto left = _attachToggle->x() + skip;
-				const auto right = _tabbedSelectorToggle->x()
-					+ _tabbedSelectorToggle->width()
-					- skip;
-				const auto geometry = myrtlrect(
-					QRect(left, top + skip, right - left, height - 2 * skip));
-				if (outline->geometry() != geometry) {
-					outline->setGeometry(geometry);
-				}
-				if (outline->isHidden()) {
-					outline->show();
-				}
-				outline->raise();
-			} else if (!outline->isHidden()) {
-				outline->hide();
+		if (_attachToggle
+			&& _tabbedSelectorToggle
+			&& !_attachToggle->isHidden()
+			&& !_field->isHidden()) {
+			auto hq = PainterHighQualityEnabler(p);
+			const auto top = _field->y() - st::historySendPadding;
+			const auto height = fieldHeight() + 2 * st::historySendPadding;
+			const auto skip = style::ConvertScale(4);
+			const auto left = _attachToggle->x() + skip;
+			const auto right = _tabbedSelectorToggle->x()
+				+ _tabbedSelectorToggle->width()
+				- skip;
+			const auto pill = QRectF(myrtlrect(
+				QRect(left, top + skip, right - left, height - 2 * skip)));
+			const auto radius = std::min(
+				pill.height() / 2.,
+				double(style::ConvertScale(24)));
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::historyComposePillBg);
+			p.drawRoundedRect(pill, radius, radius);
+			if (_send && !_send->isHidden()) {
+				const auto g = _send->geometry();
+				const auto size = std::min(g.width(), g.height())
+					- 2 * skip;
+				p.setBrush(st::sideBarBgActive);
+				p.drawEllipse(QRectF(
+					g.x() + (g.width() - size) / 2.,
+					g.y() + (g.height() - size) / 2.,
+					size,
+					size));
 			}
 		}
 	}

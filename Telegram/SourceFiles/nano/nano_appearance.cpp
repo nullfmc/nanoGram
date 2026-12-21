@@ -245,6 +245,116 @@ void SetValue(const char *key, int value) {
 
 } // namespace
 
+bool CookieGroups() {
+	return Value("cookie_groups", 1) != 0;
+}
+
+void SetCookieGroups(bool enabled) {
+	SetValue("cookie_groups", enabled ? 1 : 0);
+	style::NotifyPaletteChanged();
+}
+
+QImage ApplyCookieShape(QImage image) {
+	auto result = QImage(image.size(), QImage::Format_ARGB32_Premultiplied);
+	result.setDevicePixelRatio(image.devicePixelRatio());
+	result.fill(Qt::transparent);
+	auto path = QPainterPath();
+	{
+		// Material 3 Expressive "cookie 9" shape
+		constexpr auto kPoints = 180;
+		constexpr auto kBumps = 9;
+		const auto size = double(image.width());
+		const auto center = QPointF(size / 2., size / 2.);
+		const auto radius = size / 2. / 1.06;
+		for (auto i = 0; i != kPoints; ++i) {
+			const auto angle = 2 * M_PI * i / kPoints;
+			const auto r = radius * (1 + 0.06 * std::cos(kBumps * angle));
+			const auto point = QPointF(
+				center.x() + r * std::sin(angle),
+				center.y() - r * std::cos(angle));
+			if (i) {
+				path.lineTo(point);
+			} else {
+				path.moveTo(point);
+			}
+		}
+		path.closeSubpath();
+	}
+	{
+		auto p = QPainter(&result);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(QBrush(image));
+		p.drawPath(path);
+	}
+	return result;
+}
+
+bool DynamicColor() {
+	return Value("dynamic_color", 0) != 0;
+}
+
+void SetDynamicColor(bool enabled) {
+	SetValue("dynamic_color", enabled ? 1 : 0);
+	if (enabled) {
+		ApplyDynamicColor();
+	}
+}
+
+namespace {
+
+// The dominant saturated hue of the wallpaper, turned into an accent.
+[[nodiscard]] std::optional<QColor> WallpaperAccent(QImage image) {
+	if (image.isNull()) {
+		return std::nullopt;
+	}
+	image = image.scaled(48, 48, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+		.convertToFormat(QImage::Format_ARGB32);
+	constexpr auto kBins = 36;
+	auto weight = std::array<double, kBins>{};
+	auto saturation = std::array<double, kBins>{};
+	for (auto y = 0; y != image.height(); ++y) {
+		for (auto x = 0; x != image.width(); ++x) {
+			const auto c = QColor::fromRgb(image.pixel(x, y));
+			const auto h = c.hsvHue();
+			const auto s = c.hsvSaturation();
+			const auto v = c.value();
+			if (h < 0 || s < 40 || v < 40) {
+				continue;
+			}
+			const auto bin = (h * kBins) / 360;
+			const auto w = (s / 255.) * (v / 255.);
+			weight[bin] += w;
+			saturation[bin] += s * w;
+		}
+	}
+	const auto best = std::max_element(weight.begin(), weight.end());
+	if (*best < 4.) {
+		return std::nullopt; // a gray wallpaper keeps the accent
+	}
+	const auto bin = int(best - weight.begin());
+	const auto hue = (bin * 360 + 180) / kBins;
+	const auto sat = std::clamp(int(saturation[bin] / *best), 110, 200);
+	return QColor::fromHsl(hue, sat, 120);
+}
+
+} // namespace
+
+void ApplyDynamicColor() {
+	if (!DynamicColor()) {
+		return;
+	}
+	using namespace Window::Theme;
+	const auto background = Background();
+	auto image = background->prepared();
+	if (image.isNull()) {
+		image = background->gradientForFill();
+	}
+	if (const auto accent = WallpaperAccent(std::move(image))) {
+		SetAccent(*accent);
+	}
+}
+
 std::vector<int> BubbleRadii() {
 	return { 0, 6, 12, 20 };
 }
@@ -352,7 +462,8 @@ void SetAccentWallpapers(bool enabled) {
 }
 
 void ApplyAccentWallpaper() {
-	if (!AccentWallpapers()) {
+	// with Material You the wallpaper drives the accent, not the other way
+	if (!AccentWallpapers() || DynamicColor()) {
 		return;
 	}
 	static const auto names = std::array<const char*, 8>{
@@ -374,7 +485,43 @@ void ApplyAccentWallpaper() {
 	Background()->setTile(false);
 }
 
+namespace {
+
+// Material 3: the navigation rail sits on the same surface as the chat
+// list, only the active indicator is tonal.
+void ApplyMaterialRail() {
+	const auto surface = st::dialogsBg->c;
+	const auto indicator = st::sideBarBgActive->c;
+	const auto set = [](const char *name, QColor color) {
+		style::main_palette::setColor(
+			QLatin1String(name),
+			uchar(color.red()),
+			uchar(color.green()),
+			uchar(color.blue()),
+			uchar(255));
+	};
+	set("sideBarBg", surface);
+	{
+		// the filled message field: a step above the compose area
+		const auto area = st::historyComposeAreaBg->c;
+		const auto fg = st::historyComposeAreaFg->c;
+		const auto dark = area.lightness() < 128;
+		const auto part = dark ? 0.09 : 0.055;
+		set("historyComposePillBg", QColor(
+			int(area.red() + (fg.red() - area.red()) * part),
+			int(area.green() + (fg.green() - area.green()) * part),
+			int(area.blue() + (fg.blue() - area.blue()) * part)));
+	}
+	set("sideBarBgRipple", QColor(
+		(surface.red() + indicator.red()) / 2,
+		(surface.green() + indicator.green()) / 2,
+		(surface.blue() + indicator.blue()) / 2));
+}
+
+} // namespace
+
 void AdjustIncomingBubbles() {
+	ApplyMaterialRail();
 	if (CurrentChatStyle() != ChatStyle::Concept) {
 		ApplyPluginColors();
 		return;
@@ -439,6 +586,12 @@ void StartAppearance() {
 	) | rpl::skip(1) | rpl::on_next([] {
 		// the theme switch finishes later, then the palette is ready
 		crl::on_main([] { ApplyAccentWallpaper(); });
+	}, lifetime);
+	Window::Theme::Background()->updates(
+	) | rpl::filter([](const Window::Theme::BackgroundUpdate &update) {
+		return update.type == Window::Theme::BackgroundUpdate::Type::New;
+	}) | rpl::on_next([] {
+		crl::on_main([] { ApplyDynamicColor(); });
 	}, lifetime);
 }
 

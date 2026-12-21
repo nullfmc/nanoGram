@@ -142,7 +142,7 @@ void ValidateUserpicCache(
 
 	const auto full = QSize(size, size);
 	const auto version = style::PaletteVersion();
-	const auto shapeValue = static_cast<uint32>(shape) & 3;
+	const auto shapeValue = static_cast<uint32>(shape) & 7;
 	const auto regenerate = (view.cached.size() != QSize(size, size))
 		|| (view.shape != shapeValue)
 		|| (cloud && !view.empty.null())
@@ -169,6 +169,8 @@ void ValidateUserpicCache(
 				Images::CornersMask(size
 					* Ui::ForumUserpicRadiusMultiplier()
 					/ style::DevicePixelRatio()));
+		} else if (shape == PeerUserpicShape::Cookie) {
+			view.cached = Nano::ApplyCookieShape(std::move(view.cached));
 		} else if (Nano::CurrentUserpicShape() != Nano::UserpicShape::Circle) {
 			view.cached = Nano::ApplyUserpicShape(std::move(view.cached));
 		} else {
@@ -191,6 +193,10 @@ void ValidateUserpicCache(
 				size,
 				size,
 				size * Ui::ForumUserpicRadiusMultiplier());
+		} else if (shape == PeerUserpicShape::Cookie) {
+			empty->paintSquare(p, 0, 0, size, size);
+			p.end();
+			view.cached = Nano::ApplyCookieShape(std::move(view.cached));
 		} else if (Nano::CurrentUserpicShape() != Nano::UserpicShape::Circle) {
 			empty->paintSquare(p, 0, 0, size, size);
 			p.end();

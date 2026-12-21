@@ -393,6 +393,10 @@ private:
 
 	Ui::Animations::Simple _scrollToTopShown;
 	object_ptr<Ui::JumpDownButton> _scrollToTop;
+	Ui::AbstractButton *_nanoFab = nullptr; // nanoGram: Material 3 FAB
+	base::unique_qptr<Ui::PopupMenu> _nanoFabMenu;
+	void setupNanoFab();
+	void updateNanoFabPosition();
 	bool _scrollToTopIsShown = false;
 	bool _forumSearchRequested = false;
 	HashOrCashtag _searchHashOrCashtag = {};

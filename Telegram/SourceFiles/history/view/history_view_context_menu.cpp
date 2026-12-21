@@ -119,6 +119,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
+#include "nano/nano_hack.h"
+#include "nano/nano_plugins.h"
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
@@ -1933,6 +1935,8 @@ void FillContextMenuItems(
 				}, &st::menuIconTranslate);
 			}
 		}
+		Nano::AddEditHistoryAction(result.get(), list->controller(), view->data());
+		Nano::AddPluginMessageActions(result.get(), list->controller(), view->data());
 		Tgw::AddLogAction(result, view, list->controller()->uiShow());
 	}
 

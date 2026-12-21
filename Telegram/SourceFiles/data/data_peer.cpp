@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_peer.h"
 
+#include "nano/nano_appearance.h"
+
 #include "api/api_sensitive_content.h"
 #include "data/data_user.h"
 #include "data/data_chat.h"
@@ -1300,6 +1302,8 @@ Ui::PeerUserpicShape PeerData::userpicShape() const {
 		? Ui::PeerUserpicShape::Forum
 		: isMonoforum()
 		? Ui::PeerUserpicShape::Monoforum
+		: ((isChat() || isChannel()) && Nano::CookieGroups())
+		? Ui::PeerUserpicShape::Cookie
 		: Ui::PeerUserpicShape::Circle;
 }
 
