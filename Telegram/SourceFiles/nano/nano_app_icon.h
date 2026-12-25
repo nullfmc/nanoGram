@@ -15,9 +15,11 @@ enum class AppIcon {
 	Blue,
 	Green,
 	Extera,
+	Liquid,
+	Cord,
 };
 
-inline constexpr auto kAppIconsCount = 5;
+inline constexpr auto kAppIconsCount = 7;
 
 [[nodiscard]] AppIcon CurrentAppIcon();
 [[nodiscard]] const QImage &AppIconImage(AppIcon icon);

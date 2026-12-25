@@ -36,6 +36,8 @@ constexpr auto kNames = std::array<const char*, kAppIconsCount>{
 	"blue",
 	"green",
 	"extera",
+	"liquid",
+	"nanocord",
 };
 
 [[nodiscard]] QString StoragePath() {

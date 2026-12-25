@@ -73,9 +73,10 @@ void AddIconPicker(not_null<Ui::VerticalLayout*> container) {
 		}, button->lifetime());
 		button->setClickedCallback([=] {
 			SetAppIcon(icon);
-			for (const auto child : row->children()) {
-				if (child->isWidgetType()) {
-					static_cast<QWidget*>(child)->update();
+			// the logo above shows the icon too, it may be in another layout
+			for (const auto child : row->window()->findChildren<QWidget*>()) {
+				if (child->isVisible()) {
+					child->update();
 				}
 			}
 		});

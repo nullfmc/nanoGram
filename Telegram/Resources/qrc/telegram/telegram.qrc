@@ -16,6 +16,10 @@
     <file alias="art/nano/green_small.png">../../art/nano/green_small.png</file>
     <file alias="art/nano/extera.png">../../art/nano/extera.png</file>
     <file alias="art/nano/extera_small.png">../../art/nano/extera_small.png</file>
+    <file alias="art/nano/liquid.png">../../art/nano/liquid.png</file>
+    <file alias="art/nano/liquid_small.png">../../art/nano/liquid_small.png</file>
+    <file alias="art/nano/nanocord.png">../../art/nano/nanocord.png</file>
+    <file alias="art/nano/nanocord_small.png">../../art/nano/nanocord_small.png</file>
     <file alias="art/nano/glass/violet-light.jpg">../../art/nano/glass/violet-light.jpg</file>
     <file alias="art/nano/glass/violet-dark.jpg">../../art/nano/glass/violet-dark.jpg</file>
     <file alias="art/nano/glass/blue-light.jpg">../../art/nano/glass/blue-light.jpg</file>
