@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "nano/nano_app_icon.h"
 #include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
 #include "nano/nano_icon_picker.h"
 #include "nano/nano_options.h"
 #include "nano/nano_plugins.h"
@@ -26,6 +27,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QDesktopServices>
 #include "settings/settings_common.h"
 #include "ui/abstract_button.h"
+#include "ui/effects/animations.h"
+#include "ui/rp_widget.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
@@ -386,6 +389,366 @@ void AddPrivacy(
 	add(Privacy::Key::Calls, Text("Звонки", "Calls"));
 }
 
+// Two small living windows, a click switches the whole app.
+void AddDesigns(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller) {
+	struct State {
+		std::array<QImage, 2> walls;
+		Glass::LensMotion lens;
+		Ui::Animations::Basic animation;
+		crl::time last = 0;
+		crl::time nextMove = 0;
+		int tab = 2;
+		int width = 0;
+	};
+	const auto label = st::semiboldFont->height + style::ConvertScale(16);
+	const auto height = style::ConvertScale(150) + label;
+	const auto row = container->add(
+		object_ptr<Ui::RpWidget>(container),
+		style::margins(0, style::ConvertScale(12), 0, 0));
+	row->resize(row->width(), height);
+	const auto state = row->lifetime().make_state<State>();
+	auto cards = std::array<Ui::AbstractButton*, 2>();
+	const auto invalidate = [=] {
+		state->walls = {};
+		row->update();
+	};
+	rpl::merge(
+		style::PaletteChanged(),
+		GlassModeChanges() | rpl::to_empty
+	) | rpl::on_next(invalidate, row->lifetime());
+
+	for (auto index = 0; index != 2; ++index) {
+		const auto glass = (index == 1);
+		const auto card = Ui::CreateChild<Ui::AbstractButton>(row);
+		cards[index] = card;
+		card->setPointerCursor(true);
+		card->setAccessibleName(glass ? u"Liquid Glass"_q : u"Material You"_q);
+		card->setClickedCallback([=] {
+			Glass::SwitchDesign(controller, glass);
+		});
+		card->paintRequest() | rpl::on_next([=] {
+			const auto unit = style::Scale() / 100.;
+			const auto ratio = style::DevicePixelRatio();
+			const auto view = QRectF(
+				3,
+				3,
+				card->width() - 6,
+				card->height() - label - 6);
+			const auto dark = st::windowBg->c.lightness() < 128;
+			auto &wall = state->walls[index];
+			if (wall.isNull()) {
+				wall = QImage(
+					card->size() * ratio,
+					QImage::Format_ARGB32_Premultiplied);
+				wall.setDevicePixelRatio(ratio);
+				wall.fill(st::windowBg->c);
+				auto q = QPainter(&wall);
+				q.setRenderHint(QPainter::SmoothPixmapTransform);
+				const auto image = DesignWallpaper(glass, dark);
+				const auto k = std::min(
+					image.width() / view.width(),
+					image.height() / view.height());
+				const auto part = QSizeF(view.width() * k, view.height() * k);
+				q.drawImage(
+					view,
+					image,
+					QRectF(QPointF(
+						(image.width() - part.width()) / 2.,
+						(image.height() - part.height()) / 2.), part));
+			}
+			const auto accent = st::windowBgActive->c;
+			const auto surface = glass
+				? (dark ? QColor(0x1c, 0x24, 0x2d) : QColor(0xf7, 0xf9, 0xfb))
+				: st::windowBg->c;
+			auto gray = st::windowSubTextFg->c;
+			gray.setAlphaF(0.45);
+
+			// everything that lies below the glass
+			auto scene = wall;
+			{
+				auto q = QPainter(&scene);
+				auto hq = PainterHighQualityEnabler(q);
+				q.setPen(Qt::NoPen);
+				const auto list = glass
+					? QRectF(
+						view.x() + 5 * unit,
+						view.y() + 5 * unit,
+						view.width() * 0.44,
+						view.height() - 10 * unit)
+					: QRectF(
+						view.x(),
+						view.y(),
+						view.width() * 0.5,
+						view.height());
+				q.setBrush(surface);
+				q.drawRoundedRect(
+					list,
+					glass ? 10 * unit : 0.,
+					glass ? 10 * unit : 0.);
+				const auto rail = glass ? 0. : 20 * unit;
+				auto y = list.y() + 24 * unit;
+				if (glass) {
+					const auto lights = std::array{
+						QColor(0xff, 0x4b, 0x5a),
+						QColor(0xff, 0xbd, 0x03),
+						QColor(0x06, 0xc8, 0x44),
+					};
+					for (auto i = 0; i != 3; ++i) {
+						q.setBrush(lights[i]);
+						q.drawEllipse(
+							QPointF(
+								list.x() + (9 + i * 7) * unit,
+								list.y() + 9 * unit),
+							2.4 * unit,
+							2.4 * unit);
+					}
+				} else {
+					q.setBrush(gray);
+					for (auto i = 0; i != 4; ++i) {
+						q.drawEllipse(
+							QPointF(
+								list.x() + rail / 2.,
+								list.y() + (24 + i * 22) * unit),
+							3.4 * unit,
+							3.4 * unit);
+					}
+				}
+				for (auto i = 0; i != 4; ++i, y += 21 * unit) {
+					const auto line = QRectF(
+						list.x() + rail + 4 * unit,
+						y,
+						list.width() - rail - 8 * unit,
+						19 * unit);
+					if (i == 1) {
+						auto tonal = accent;
+						tonal.setAlphaF(glass ? 0.95 : 0.24);
+						q.setBrush(tonal);
+						q.drawRoundedRect(
+							line,
+							(glass ? 5 : 9.5) * unit,
+							(glass ? 5 : 9.5) * unit);
+					}
+					q.setBrush(QColor::fromHsl(
+						(std::max(accent.hslHue(), 0) + i * 50) % 360,
+						140,
+						150));
+					q.drawEllipse(
+						QPointF(line.x() + 9.5 * unit, line.center().y()),
+						6 * unit,
+						6 * unit);
+					q.setBrush((glass && i == 1)
+						? QColor(255, 255, 255, 200)
+						: gray);
+					q.drawRoundedRect(
+						QRectF(
+							line.x() + 20 * unit,
+							line.center().y() - 4 * unit,
+							(line.width() - 26 * unit) * (0.5 + 0.12 * (i % 3)),
+							3 * unit),
+						1.5 * unit,
+						1.5 * unit);
+					q.drawRoundedRect(
+						QRectF(
+							line.x() + 20 * unit,
+							line.center().y() + 2 * unit,
+							(line.width() - 26 * unit) * 0.85,
+							2.4 * unit),
+						1.2 * unit,
+						1.2 * unit);
+				}
+				const auto chat = QRectF(
+					list.right() + 6 * unit,
+					view.y() + 6 * unit,
+					view.right() - list.right() - 12 * unit,
+					view.height() - 12 * unit);
+				for (auto i = 0; i != 4; ++i) {
+					const auto out = (i % 2) == 1;
+					const auto w = chat.width() * (0.72 - 0.08 * i);
+					q.setBrush(out ? accent : surface);
+					q.drawRoundedRect(
+						QRectF(
+							out ? (chat.right() - w) : chat.x(),
+							chat.y() + (14 + i * 27) * unit,
+							w,
+							22 * unit),
+						8 * unit,
+						8 * unit);
+				}
+				if (!glass) {
+					q.setBrush(surface);
+					q.drawRect(QRectF(
+						list.right(),
+						view.y(),
+						view.right() - list.right(),
+						17 * unit));
+					q.drawRoundedRect(
+						QRectF(
+							chat.x(),
+							view.bottom() - 21 * unit,
+							chat.width(),
+							15 * unit),
+						7.5 * unit,
+						7.5 * unit);
+					auto tonal = accent;
+					tonal.setAlphaF(0.32);
+					q.setBrush(surface);
+					const auto fab = QRectF(
+						list.right() - 26 * unit,
+						view.bottom() - 26 * unit,
+						20 * unit,
+						20 * unit);
+					q.drawRoundedRect(fab, 6 * unit, 6 * unit);
+					q.setBrush(tonal);
+					q.drawRoundedRect(fab, 6 * unit, 6 * unit);
+					// the pill of the rail
+					const auto at = state->lens.rect().center().x()
+						/ std::max(state->width, 1);
+					q.drawRoundedRect(
+						QRectF(
+							list.x() + 2 * unit,
+							list.y() + (15.5 + std::clamp(at, 0., 1.) * 66) * unit,
+							rail - 4 * unit,
+							17 * unit),
+						7 * unit,
+						7 * unit);
+				} else {
+					const auto part = list.width() / 4.;
+					for (auto i = 0; i != 4; ++i) {
+						q.setBrush(i == state->tab ? accent : gray);
+						q.drawEllipse(
+							QPointF(
+								list.x() + part * (i + 0.5),
+								list.bottom() - 12 * unit),
+							4.6 * unit,
+							4.6 * unit);
+					}
+				}
+			}
+			if (glass) {
+				const auto listLeft = view.x() + 5 * unit;
+				const auto listWidth = view.width() * 0.44;
+				const auto chatLeft = listLeft + listWidth + 6 * unit;
+				const auto chatRight = view.right() - 6 * unit;
+				auto q = QPainter(&scene);
+				auto material = Glass::BarMaterial();
+				material.band = 6 * unit;
+				material.shift = 9 * unit;
+				material.blur = 1.5;
+				Glass::PaintGlass(q, scene.copy(), {
+					QRectF(
+						chatLeft,
+						view.y() + 7 * unit,
+						chatRight - chatLeft - 21 * unit,
+						16 * unit),
+					QRectF(
+						chatRight - 16 * unit,
+						view.y() + 7 * unit,
+						16 * unit,
+						16 * unit),
+					QRectF(
+						chatLeft,
+						view.bottom() - 23 * unit,
+						chatRight - chatLeft - 21 * unit,
+						16 * unit),
+					QRectF(
+						chatRight - 16 * unit,
+						view.bottom() - 23 * unit,
+						16 * unit,
+						16 * unit),
+				}, material);
+				const auto lens = state->lens.rect();
+				const auto lift = state->lens.lifted();
+				auto drop = Glass::Material();
+				drop.blur = 0.;
+				drop.band = 6 * unit;
+				drop.shift = 8 * unit * lift;
+				drop.magnify = 1. + 0.15 * lift;
+				drop.dispersion = 0.08 * lift;
+				drop.saturation = 1.;
+				drop.rim = 0.5 + 0.4 * lift;
+				drop.tint = dark
+					? QColor(255, 255, 255, 26)
+					: QColor(20, 40, 70, 18);
+				const auto k = listWidth / std::max(state->width, 1);
+				Glass::PaintGlass(q, scene.copy(), { QRectF(
+					listLeft + lens.center().x() * k - 11 * unit,
+					view.bottom() - (17 + 9) * unit,
+					lens.width() * 22 * unit / 66.,
+					18 * unit) }, drop);
+			}
+
+			auto p = QPainter(card);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto radius = 14 * unit;
+			auto path = QPainterPath();
+			path.addRoundedRect(view, radius, radius);
+			auto brush = QBrush(scene);
+			brush.setTransform(
+				QTransform::fromScale(1. / ratio, 1. / ratio));
+			p.fillPath(path, brush);
+			const auto chosen = (GlassMode() == glass);
+			auto border = chosen ? accent : gray;
+			p.setBrush(Qt::NoBrush);
+			p.setPen(QPen(border, (chosen ? 2.5 : 1.) * unit));
+			p.drawRoundedRect(view, radius, radius);
+			p.setPen(chosen ? accent : st::windowFg->c);
+			p.setFont(st::semiboldFont);
+			p.drawText(
+				QRectF(0, card->height() - label, card->width(), label),
+				Qt::AlignCenter,
+				glass ? u"Liquid Glass"_q : u"Material You"_q);
+		}, card->lifetime());
+		card->show();
+	}
+
+	row->widthValue() | rpl::on_next([=](int width) {
+		const auto padding = st::boxRowPadding.left();
+		const auto gap = style::ConvertScale(12);
+		const auto one = std::min(
+			(width - 2 * padding - gap) / 2,
+			style::ConvertScale(260));
+		if (one <= 0) {
+			return;
+		}
+		const auto left = (width - 2 * one - gap) / 2;
+		cards[0]->setGeometry(left, 0, one, height);
+		cards[1]->setGeometry(left + one + gap, 0, one, height);
+		invalidate();
+	}, row->lifetime());
+
+	// the lens walks along the tabs, like somebody uses the app
+	const auto place = [](int tab) {
+		return QRectF(tab * 80 + 7, 5, 66, 42);
+	};
+	state->width = 320;
+	state->lens.jump(place(state->tab));
+	state->animation.init([=](crl::time now) {
+		if (now >= state->nextMove) {
+			state->nextMove = now + 2200;
+			state->tab = (state->tab + 1) % 4;
+			state->lens.moveTo(place(state->tab));
+		}
+		const auto passed = state->last ? (now - state->last) : crl::time(8);
+		state->last = now;
+		if (state->lens.step(passed / 1000.)) {
+			cards[0]->update();
+			cards[1]->update();
+		}
+		return true;
+	});
+	row->shownValue() | rpl::on_next([=](bool shown) {
+		if (shown) {
+			state->last = 0;
+			state->nextMove = crl::now() + 1200;
+			state->animation.start();
+		} else {
+			state->animation.stop();
+		}
+	}, row->lifetime());
+}
+
 SettingsSection::SettingsSection(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller)
@@ -400,7 +763,21 @@ rpl::producer<QString> SettingsSection::title() {
 void SettingsSection::setupContent() {
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 
+	// options which mean nothing for the glass
+	const auto addMaterialOnly = [=] {
+		const auto wrap = content->add(
+			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+				content,
+				object_ptr<Ui::VerticalLayout>(content)));
+		wrap->toggle(!GlassMode(), anim::type::instant);
+		GlassModeChanges() | rpl::on_next([=](bool glass) {
+			wrap->toggle(!glass, anim::type::normal);
+		}, wrap->lifetime());
+		return wrap->entity();
+	};
+
 	AddLogo(content, [=] { showOther(WaffleSection::Id()); });
+	AddDesigns(content, controller());
 	{
 		const auto restart = ::Settings::AddButtonWithIcon(
 			content,
@@ -425,21 +802,24 @@ void SettingsSection::setupContent() {
 		Text("Обои под цвет акцента", "Wallpaper for the accent"),
 		AccentWallpapers(),
 		[](bool enabled) { SetAccentWallpapers(enabled); });
-	AddToggle(
-		content,
-		Text("Цвета из обоев (Material You)", "Colors from wallpaper (Material You)"),
-		DynamicColor(),
-		[](bool enabled) { SetDynamicColor(enabled); });
-	Ui::AddSkip(content);
-	Ui::AddSubsectionTitle(
-		content,
-		rpl::single(Text("Форма аватарок", "Profile photo shape")));
-	AddShapes(content);
-	AddToggle(
-		content,
-		Text("Группы и каналы в форме печенья", "Cookie shape for groups and channels"),
-		CookieGroups(),
-		[](bool enabled) { SetCookieGroups(enabled); });
+	{
+		const auto material = addMaterialOnly();
+		AddToggle(
+			material,
+			Text("Цвета из обоев (Material You)", "Colors from wallpaper (Material You)"),
+			DynamicColor(),
+			[](bool enabled) { SetDynamicColor(enabled); });
+		Ui::AddSkip(material);
+		Ui::AddSubsectionTitle(
+			material,
+			rpl::single(Text("Форма аватарок", "Profile photo shape")));
+		AddShapes(material);
+		AddToggle(
+			material,
+			Text("Группы и каналы в форме печенья", "Cookie shape for groups and channels"),
+			CookieGroups(),
+			[](bool enabled) { SetCookieGroups(enabled); });
+	}
 	Ui::AddSkip(content);
 	AddIconPicker(content);
 
@@ -453,11 +833,14 @@ void SettingsSection::setupContent() {
 		{ Text("Телефон", "Phone"), Text("Концепт", "Concept") },
 		int(CurrentChatStyle()),
 		[](int index) { SetChatStyle(ChatStyle(index)); });
-	AddToggle(
-		content,
-		Text("Панель навигации слева", "Navigation side bar"),
-		NavigationRail(),
-		[](bool enabled) { SetNavigationRail(enabled); });
+	{
+		const auto material = addMaterialOnly();
+		AddToggle(
+			material,
+			Text("Панель навигации слева", "Navigation side bar"),
+			NavigationRail(),
+			[](bool enabled) { SetNavigationRail(enabled); });
+	}
 	Ui::AddSkip(content);
 	Ui::AddDividerText(content, rpl::single(Text(
 		"Концепт: круглые пузыри без хвостиков и теней и поле ввода-пилюля. "

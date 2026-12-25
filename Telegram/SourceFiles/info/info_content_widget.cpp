@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_content_widget.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
 #include "ui/widgets/buttons.h"
 
 #include "api/api_who_reacted.h"
@@ -169,7 +171,11 @@ void ContentWidget::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	if (materialPage()) {
 		// nanoGram: Material 3 settings on the surface container.
-		p.fillRect(e->rect(), Ui::Material::PageBg());
+		if (!Nano::GlassMode()
+			|| !Nano::Glass::PaintFrosted(p, this, e->rect())) {
+			p.fillRect(e->rect(), st::windowBg);
+			p.fillRect(e->rect(), Ui::Material::PageBg());
+		}
 	} else if (_paintPadding.isNull()) {
 		p.fillRect(e->rect(), _bg);
 	} else {

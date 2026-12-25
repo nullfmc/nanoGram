@@ -77,6 +77,13 @@ void SetChatStyle(ChatStyle style);
 [[nodiscard]] bool NavigationRail();
 void SetNavigationRail(bool enabled);
 
+// Liquid Glass: a floating chat list and glass capsules like on macOS.
+// Otherwise the whole app is painted in Material You tones.
+[[nodiscard]] bool GlassMode();
+[[nodiscard]] rpl::producer<bool> GlassModeChanges();
+void SetGlassMode(bool enabled);
+[[nodiscard]] QImage DesignWallpaper(bool glass, bool dark);
+
 // The default wallpaper follows the accent color.
 [[nodiscard]] std::vector<QColor> WallpaperColors();
 void RefreshDefaultWallpaper();

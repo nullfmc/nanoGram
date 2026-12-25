@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_chat_section.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
+
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/controls/history_view_top_controls.h"
 #include "history/view/controls/history_view_bottom_controls.h"
@@ -594,6 +597,48 @@ ChatWidget::ChatWidget(
 	_scroll->scrolls(
 	) | rpl::on_next([=] {
 		onScroll();
+		if (Nano::GlassMode()) {
+			_topBar->update();
+			for (const auto child : children()) {
+				const auto bar = qobject_cast<QWidget*>(child);
+				if (bar && !bar->isWindow() && bar->y() < _scroll->y()) {
+					bar->update(); // pinned and other bars
+				}
+			}
+			_composeControls->nanoRepaint();
+			const auto top = _scroll->y() + _scroll->height();
+			update(0, top, width(), height() - top);
+		}
+	}, lifetime());
+	Nano::Glass::RegisterHost(this, controller, [=](
+			QImage &image,
+			QRect area) {
+		if (!_inner || _inner->isHidden() || _scroll->isHidden()) {
+			return;
+		}
+		const auto shift = _inner->mapTo(this, QPoint());
+		const auto part = area.translated(-shift).intersected(_inner->rect());
+		if (!part.isEmpty()) {
+			_inner->render(
+				&image,
+				part.topLeft() + shift - area.topLeft(),
+				QRegion(part),
+				QWidget::DrawChildren);
+		}
+	});
+	const auto refreshNanoShadow = [=] {
+		// glass has no lines between the bars and the chat
+		_topBarShadow->resize(
+			_topBarShadow->width(),
+			Nano::GlassMode() ? 0 : st::lineWidth);
+	};
+	refreshNanoShadow();
+	Nano::GlassModeChanges() | rpl::on_next([=] {
+		refreshNanoShadow();
+		_topBar->resize(_topBar->width() + 1, _topBar->height());
+		updateControlsGeometry();
+		_composeControls->nanoRepaint();
+		update();
 	}, lifetime());
 	setupSendingLanding();
 	if (session().supportMode() && mode() == Mode::History && !_topic) {
@@ -4545,7 +4590,9 @@ void ChatWidget::updateControlsGeometry() {
 		? base::make_optional(takeTopDelta() + _scrollTopDelta)
 		: 0;
 	_topBar->resizeToWidth(contentWidth);
-	_topBarShadow->resize(contentWidth, st::lineWidth);
+	_topBarShadow->resize(
+		contentWidth,
+		Nano::GlassMode() ? 0 : st::lineWidth);
 	const auto tabsLeftSkip = _subsectionTabs
 		? _subsectionTabs->leftSkip()
 		: 0;
@@ -4681,6 +4728,16 @@ void ChatWidget::paintEvent(QPaintEvent *e) {
 	const auto bg = e->rect().intersected(
 		QRect(0, aboveHeight, width(), height() - aboveHeight));
 	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);
+
+	if (Nano::GlassMode() && _bottom->isButtonActive()) {
+		auto p = QPainter(this);
+		const auto top = _scroll->y() + _scroll->height();
+		Nano::Glass::PaintBar(
+			p,
+			controller(),
+			this,
+			QRect(0, top, width(), height() - top));
+	}
 
 	if (_suggestOptions && !_bottom->isButtonActive()) {
 		auto p = Painter(this);

@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_top_bar_widget.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
+
 #include "history/history.h"
 #include "history/view/history_view_send_action.h"
 #include "boxes/add_contact_box.h"
@@ -537,11 +540,72 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		: -st::topBarHeight;
 	const auto slidingTop = std::max(selectedButtonsTop, searchFieldTop);
 
-	p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
+	if (Nano::GlassMode() && !rootChatsListBar()) {
+		paintNanoGlass(p, slidingTop > -st::topBarHeight);
+	} else {
+		p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
+	}
 	if (slidingTop < 0) {
 		p.translate(0, slidingTop + st::topBarHeight);
 		paintTopBar(p);
 	}
+}
+
+// nanoGram: the back button, the chat and the buttons lie on separate
+// pieces of glass, messages are seen behind them.
+void TopBarWidget::paintNanoGlass(Painter &p, bool whole) {
+	const auto backdrop = Nano::Glass::Backdrop(
+		_controller,
+		this,
+		QRect(0, 0, width(), st::topBarHeight));
+	p.drawImage(0, 0, backdrop);
+
+	const auto side = style::ConvertScale(8);
+	const auto skip = style::ConvertScale(5);
+	const auto height = st::topBarHeight - 2 * skip;
+	const auto right = width() - side;
+	auto shapes = std::vector<QRectF>();
+	if (whole) {
+		shapes.push_back(QRectF(side, skip, right - side, height));
+	} else {
+		auto left = side;
+		if (!_back->isHidden()) {
+			shapes.push_back(QRectF(
+				_back->x() + (_back->width() - height) / 2.,
+				skip,
+				height,
+				height));
+			left = std::max(
+				left,
+				_back->x()
+					+ (_back->width() + height) / 2
+					+ style::ConvertScale(6));
+		}
+		auto buttons = right;
+		for (const auto button : {
+			_menuToggle.data(),
+			_infoToggle.data(),
+			_call.data(),
+			_groupCall.data(),
+			_search.data(),
+		}) {
+			if (!button->isHidden()) {
+				accumulate_min(buttons, button->x());
+			}
+		}
+		if (buttons < right) {
+			shapes.push_back(QRectF(buttons, skip, right - buttons, height));
+			buttons -= style::ConvertScale(8);
+		}
+		if (buttons - left > height) {
+			shapes.push_back(QRectF(left, skip, buttons - left, height));
+		}
+	}
+	Nano::Glass::PaintGlass(
+		p,
+		backdrop,
+		shapes,
+		Nano::Glass::BarMaterial());
 }
 
 void TopBarWidget::paintTopBar(Painter &p) {
@@ -1136,7 +1200,7 @@ void TopBarWidget::updateInfoButtonVisibility() {
 	}
 	const auto shown = (communityChatsListBar() && !rootChatsListBar())
 		? communityUserpicShown()
-		: (_controller->adaptive().isOneColumn() || !_primaryWindow);
+		: true; // nanoGram: Material 3 top app bar always shows the chat avatar
 	_info->setVisible(!_chooseForReportReason && shown);
 }
 
@@ -1228,11 +1292,16 @@ void TopBarWidget::updateControlsGeometry() {
 		_leftTaken = st::topBarArrowPadding.right();
 	} else {
 		_leftTaken = anim::interpolate(
-			0,
+			(Nano::GlassMode() && !rootChatsListBar()
+				? style::ConvertScale(6)
+				: 0),
 			(_narrowWidth - _back->width()) / 2,
 			_narrowRatio);
 		_back->moveToLeft(_leftTaken, backButtonTop);
 		_leftTaken += _back->width();
+		if (Nano::GlassMode() && !rootChatsListBar()) {
+			_leftTaken += style::ConvertScale(6);
+		}
 	}
 	if (_info && !_info->isHidden()) {
 		if (_back->isHidden() && _narrowRatio > 0.) {
@@ -1279,7 +1348,9 @@ void TopBarWidget::updateControlsGeometry() {
 		updateSearchJumpToDateVisibility();
 	}
 
-	_rightTaken = 0;
+	_rightTaken = (Nano::GlassMode() && !rootChatsListBar())
+		? style::ConvertScale(10)
+		: 0;
 	if (rootChatsListBar() && _activeChat.key.folder()) {
 		const auto &toggle = st::topBarMenuToggle;
 		const auto narrowLeft = (_narrowWidth - toggle.icon.width()) / 2

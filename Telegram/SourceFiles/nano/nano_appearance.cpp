@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "nano/nano_appearance.h"
 
+#include "ui/nano_cupertino.h"
+
 #include "nano/nano_plugins.h"
 
 #include "core/application.h"
@@ -65,7 +67,7 @@ namespace {
 } // namespace
 
 UserpicShape CurrentUserpicShape() {
-	return Shape();
+	return GlassMode() ? UserpicShape::Circle : Shape();
 }
 
 void SetUserpicShape(UserpicShape shape) {
@@ -161,45 +163,6 @@ std::vector<QColor> MaterialAccents() {
 	};
 }
 
-QColor CurrentAccent() {
-	using namespace Window::Theme;
-	const auto type = CurrentType();
-	if (const auto color = Core::App().settings().themesAccentColors().get(type)) {
-		return *color;
-	}
-	for (const auto &scheme : EmbeddedThemes()) {
-		if (scheme.type == type) {
-			return scheme.accentColor;
-		}
-	}
-	return MaterialAccents().front();
-}
-
-void SetAccent(const QColor &color) {
-	using namespace Window::Theme;
-	const auto type = CurrentType();
-	auto &colors = Core::App().settings().themesAccentColors();
-	if (colors.get(type) == color) {
-		return;
-	}
-	colors.set(type, color);
-	Local::writeSettings();
-	for (const auto &scheme : EmbeddedThemes()) {
-		if (scheme.type == type) {
-			ApplyDefaultWithPath(scheme.path);
-			KeepApplied();
-			break;
-		}
-	}
-	ApplyAccentWallpaper();
-}
-
-void ToggleDarkTheme(not_null<Window::Controller*> window) {
-	Window::Theme::ToggleNightModeWithConfirmation(window, [] {
-		Window::Theme::ToggleNightMode();
-	});
-}
-
 namespace {
 
 [[nodiscard]] QString ValuesPath() {
@@ -245,8 +208,94 @@ void SetValue(const char *key, int value) {
 
 } // namespace
 
+namespace {
+
+void ReapplyEmbeddedTheme() {
+	using namespace Window::Theme;
+	const auto type = CurrentType();
+	for (const auto &scheme : EmbeddedThemes()) {
+		if (scheme.type == type) {
+			ApplyDefaultWithPath(scheme.path);
+			KeepApplied();
+			break;
+		}
+	}
+}
+
+[[nodiscard]] rpl::event_stream<bool> &GlassStream() {
+	static auto result = rpl::event_stream<bool>();
+	return result;
+}
+
+} // namespace
+
+bool GlassMode() {
+	static const auto &values = Values();
+	const auto i = values.find(QByteArray("glass"));
+	return (i != end(values)) && (i->second != 0);
+}
+
+rpl::producer<bool> GlassModeChanges() {
+	return GlassStream().events();
+}
+
+void SetGlassMode(bool enabled) {
+	if (GlassMode() == enabled) {
+		return;
+	}
+	SetValue("glass", enabled ? 1 : 0);
+	Ui::Cupertino::SetEnabled(enabled);
+	const auto path = Window::Theme::Background()->themeObject().pathAbsolute;
+	if (path.isEmpty() || Window::Theme::IsEmbeddedTheme(path)) {
+		ReapplyEmbeddedTheme(); // the palette of the new design
+	} else {
+		style::NotifyPaletteChanged();
+	}
+	ApplyAccentWallpaper();
+	GlassStream().fire_copy(enabled);
+}
+
+QColor CurrentAccent() {
+	using namespace Window::Theme;
+	const auto type = CurrentType();
+	if (const auto color = Core::App().settings().themesAccentColors().get(type)) {
+		return *color;
+	}
+	for (const auto &scheme : EmbeddedThemes()) {
+		if (scheme.type == type) {
+			return scheme.accentColor;
+		}
+	}
+	return MaterialAccents().front();
+}
+
+void SetAccent(const QColor &color) {
+	using namespace Window::Theme;
+	const auto type = CurrentType();
+	auto &colors = Core::App().settings().themesAccentColors();
+	if (GlassMode()) {
+		// until then the glass keeps the green wallpaper of macOS
+		SetValue("glass_accent_wallpaper", 1);
+	}
+	if (colors.get(type) == color) {
+		ApplyAccentWallpaper();
+		return;
+	}
+	colors.set(type, color);
+	Local::writeSettings();
+	ReapplyEmbeddedTheme();
+	ApplyAccentWallpaper();
+}
+
+void ToggleDarkTheme(not_null<Window::Controller*> window) {
+	Window::Theme::ToggleNightModeWithConfirmation(window, [] {
+		Window::Theme::ToggleNightMode();
+	});
+}
+
+
 bool CookieGroups() {
-	return Value("cookie_groups", 1) != 0;
+	return !GlassMode() && (Value("cookie_groups", 1) != 0);
 }
 
 void SetCookieGroups(bool enabled) {
@@ -461,23 +510,32 @@ void SetAccentWallpapers(bool enabled) {
 	}
 }
 
-void ApplyAccentWallpaper() {
-	// with Material You the wallpaper drives the accent, not the other way
-	if (!AccentWallpapers() || DynamicColor()) {
-		return;
-	}
+QImage DesignWallpaper(bool glass, bool dark) {
 	static const auto names = std::array<const char*, 8>{
 		"violet", "blue", "teal", "green", "pink", "orange", "red", "graphite",
 	};
 	const auto accents = MaterialAccents();
 	const auto i = ranges::find(accents, CurrentAccent());
-	const auto index = (i != end(accents)) ? int(i - begin(accents)) : 0;
-	const auto path = u":/gui/art/nano/wallpapers/"_q
+	auto index = (i != end(accents)) ? int(i - begin(accents)) : 0;
+	if (glass && !Value("glass_accent_wallpaper", 0)) {
+		index = 3;
+	}
+	return QImage((glass
+		? u":/gui/art/nano/glass/"_q
+		: u":/gui/art/nano/wallpapers/"_q)
 		+ QString::fromLatin1(names[index])
-		+ (Window::Theme::IsNightMode() ? u"-dark.png"_q : u"-light.png"_q);
-	auto image = QImage(path);
+		+ (dark ? u"-dark"_q : u"-light"_q)
+		+ (glass ? u".jpg"_q : u".png"_q));
+}
+
+void ApplyAccentWallpaper() {
+	// with Material You the wallpaper drives the accent, not the other way
+	if (!AccentWallpapers() || DynamicColor()) {
+		return;
+	}
+	auto image = DesignWallpaper(GlassMode(), Window::Theme::IsNightMode());
 	if (image.isNull()) {
-		LOG(("nanoGram Error: no wallpaper %1").arg(path));
+		LOG(("nanoGram Error: no wallpaper."));
 		return;
 	}
 	using namespace Window::Theme;
@@ -506,7 +564,7 @@ void ApplyMaterialRail() {
 		const auto area = st::historyComposeAreaBg->c;
 		const auto fg = st::historyComposeAreaFg->c;
 		const auto dark = area.lightness() < 128;
-		const auto part = dark ? 0.09 : 0.055;
+		const auto part = dark ? 0.17 : 0.09;   // visible on tinted and wallpaper themes too
 		set("historyComposePillBg", QColor(
 			int(area.red() + (fg.red() - area.red()) * part),
 			int(area.green() + (fg.green() - area.green()) * part),
@@ -520,9 +578,174 @@ void ApplyMaterialRail() {
 
 } // namespace
 
+namespace {
+
+// Material You: every neutral color takes the hue of the accent and keeps
+// its lightness, like the neutral tonal palettes of Material 3.
+void ApplyMaterialTones() {
+	const auto hue = CurrentAccent().hslHueF();
+	if (hue < 0. || CurrentAccent().hslSaturationF() < 0.08) {
+		return; // graphite stays neutral
+	}
+	static constexpr const char *kNames[] = {
+#include "nano/nano_palette_names.inc"
+	};
+	const auto palette = style::main_palette::get();
+	for (const auto name : kNames) {
+		const auto key = QLatin1String(name);
+		const auto index = style::internal::GetPaletteIndex(key);
+		if (index < 0) {
+			continue;
+		}
+		const auto was = palette->colorAtIndex(index)->c;
+		const auto high = std::max({ was.red(), was.green(), was.blue() });
+		const auto low = std::min({ was.red(), was.green(), was.blue() });
+		const auto background = key.contains(QLatin1String("Bg"))
+			&& !key.contains(QLatin1String("Fg"));
+		if (!was.alpha()
+			|| (high - low) > 40
+			|| (!background && (low > 250 || high < 5))) {
+			continue; // accents, white text on accents and pure black
+		}
+		const auto l = was.lightnessF();
+		// white surfaces go down to the tone 98
+		const auto lightness = (background && l > 0.985) ? 0.982 : l;
+		const auto saturation = (l > 0.9)
+			? 0.62
+			: (l > 0.6)
+			? 0.18
+			: background
+			? 0.17
+			: 0.11;
+		const auto now = QColor::fromHslF(hue, saturation, lightness);
+		style::main_palette::setColor(
+			key,
+			uchar(now.red()),
+			uchar(now.green()),
+			uchar(now.blue()),
+			uchar(was.alpha()));
+	}
+}
+
+// The calm surfaces of the macOS app, the glass adds the rest.
+void ApplyGlassTones() {
+	const auto set = [](const char *name, QColor color) {
+		style::main_palette::setColor(
+			QLatin1String(name),
+			uchar(color.red()),
+			uchar(color.green()),
+			uchar(color.blue()),
+			uchar(color.alpha()));
+	};
+	const auto dark = st::windowBg->c.lightness() < 128;
+
+	// neutral grays with a drop of cold blue, no tint of the accent
+	static constexpr const char *kNames[] = {
+#include "nano/nano_palette_names.inc"
+	};
+	const auto palette = style::main_palette::get();
+	const auto accent = st::windowBgActive->c;
+	for (const auto name : kNames) {
+		const auto key = QLatin1String(name);
+		const auto index = style::internal::GetPaletteIndex(key);
+		if (index < 0) {
+			continue;
+		}
+		const auto was = palette->colorAtIndex(index)->c;
+		const auto high = std::max({ was.red(), was.green(), was.blue() });
+		const auto low = std::min({ was.red(), was.green(), was.blue() });
+		if (!was.alpha() || (high - low) > 46 || low > 250 || high < 5) {
+			continue;
+		}
+		const auto background = key.contains(QLatin1String("Bg"))
+			&& !key.contains(QLatin1String("Fg"));
+		const auto l = was.lightnessF();
+		const auto saturation = !background
+			? 0.03
+			: (l > 0.9)
+			? 0.14
+			: (l < 0.35)
+			? 0.18
+			: 0.04;
+		auto now = QColor::fromHslF(0.585, saturation, l);
+		now.setAlpha(was.alpha());
+		set(name, now);
+	}
+	const auto alpha = [](QColor color, int value) {
+		color.setAlpha(value);
+		return color;
+	};
+	const auto card = dark ? QColor(0x1c, 0x24, 0x2d) : QColor(0xf7, 0xf9, 0xfb);
+	const auto field = dark ? QColor(0x14, 0x1b, 0x22) : QColor(0xff, 0xff, 0xff);
+	const auto gray = dark ? QColor(0x8f, 0x9a, 0xa6) : QColor(0x8e, 0x8e, 0x93);
+	const auto white = QColor(255, 255, 255);
+	set("dialogsBg", card);
+	set("filterInputInactiveBg", field);
+	set("filterInputActiveBg", field);
+	set("windowSubTextFg", gray);
+	set("windowSubTextFgOver", gray);
+	set("dialogsDateFg", gray);
+	set("dialogsTextFg", gray);
+	set("dialogsBgOver", dark ? QColor(0x25, 0x2f, 0x3a) : QColor(0xea, 0xed, 0xf1));
+	set("dialogsRippleBg", dark ? QColor(0x2c, 0x37, 0x43) : QColor(0xdf, 0xe3, 0xe8));
+	set("dialogsUnreadBg", accent);
+	set("dialogsUnreadFg", white);
+	set("dialogsUnreadBgMuted", dark ? QColor(0x5a, 0x66, 0x73) : QColor(0xb1, 0xb1, 0xb7));
+
+	// the open chat: white on the solid accent
+	set("dialogsBgActive", accent);
+	set("dialogsRippleBgActive", accent.darker(112));
+	for (const auto name : {
+		"dialogsNameFgActive",
+		"dialogsChatIconFgActive",
+		"dialogsTextFgServiceActive",
+		"dialogsDraftFgActive",
+		"dialogsVerifiedIconBgActive",
+		"dialogsSendingIconFgActive",
+		"dialogsSentIconFgActive",
+		"dialogsUnreadBgActive",
+		"dialogsOnlineBadgeFgActive",
+		"dialogsScamFgActive",
+	}) {
+		set(name, white);
+	}
+	set("dialogsDateFgActive", alpha(white, 215));
+	set("dialogsTextFgActive", alpha(white, 215));
+	set("dialogsUnreadBgMutedActive", alpha(white, 190));
+	set("dialogsUnreadFgActive", accent);
+	set("dialogsVerifiedIconFgActive", accent);
+
+	// everything below lies on the glass, it has no background of its own
+	for (const auto name : {
+		"historyComposePillBg",
+		"historyComposeAreaBg",
+		"historyComposeButtonBg",
+		"historyComposeButtonBgOver",
+	}) {
+		set(name, alpha(card, 0));
+	}
+	set("historyComposeButtonBgRipple", alpha(dark ? white : QColor(0, 0, 0), 20));
+	set("historyComposeIconFg", dark ? QColor(0xd8, 0xde, 0xe4) : QColor(0x3a, 0x3a, 0x3c));
+	set("historyComposeIconFgOver", dark ? white : QColor(0, 0, 0));
+	set("layerBg", QColor(0, 0, 0, dark ? 110 : 56));
+	set("historyUnreadBarBg", dark ? QColor(20, 24, 30, 130) : QColor(255, 255, 255, 120));
+	set("historyUnreadBarBorder", QColor(0, 0, 0, 0));
+	set("historyUnreadBarFg", dark ? white : QColor(0x3a, 0x3a, 0x3c));
+	set("msgInBg", dark ? QColor(0x21, 0x2a, 0x34) : white);
+	set("msgInBgSelected", dark ? QColor(0x2d, 0x3b, 0x4a) : QColor(0xdc, 0xe9, 0xf7));
+}
+
+} // namespace
+
 void AdjustIncomingBubbles() {
+	if (!GlassMode()) {
+		ApplyMaterialTones();
+	}
 	ApplyMaterialRail();
-	if (CurrentChatStyle() != ChatStyle::Concept) {
+	if (GlassMode()) {
+		ApplyGlassTones();
+	}
+	if (GlassMode() || CurrentChatStyle() != ChatStyle::Concept) {
 		ApplyPluginColors();
 		return;
 	}
@@ -581,6 +804,11 @@ void ToggleDarkThemeSmooth(not_null<Window::Controller*> window) {
 }
 
 void StartAppearance() {
+	Ui::Cupertino::SetEnabled(GlassMode());
+	if (GlassMode()) {
+		// called before the styles are started, San Francisco is not free
+		style::SetNanoFontFamily(u"Inter"_q);
+	}
 	static auto lifetime = rpl::lifetime();
 	Window::Theme::IsNightModeValue(
 	) | rpl::skip(1) | rpl::on_next([] {

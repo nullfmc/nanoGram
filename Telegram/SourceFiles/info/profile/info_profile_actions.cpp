@@ -1426,6 +1426,19 @@ Section DetailsFiller::makeInfo() {
 	const auto result = raw->entity();
 	auto tracker = Ui::MultiSlideTracker();
 
+	// nanoGram: the lines lie on a card of glass, like on macOS
+	result->paintRequest() | rpl::on_next([=] {
+		if (!Nano::GlassMode()) {
+			return;
+		}
+		auto p = QPainter(result);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto radius = style::ConvertScaleExact(16.);
+		p.setPen(Qt::NoPen);
+		p.setBrush(Ui::Material::CardBg());
+		p.drawRoundedRect(result->rect(), radius, radius);
+	}, result->lifetime());
+
 	// Fill context for a mention / hashtag / bot command link.
 	const auto infoClickFilter = [=,
 		peer = _peer.get(),

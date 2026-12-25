@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_top_bar.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
+
 #include "dialogs/ui/dialogs_stories_list.h"
 #include "lang/lang_keys.h"
 #include "info/info_wrap_widget.h"
@@ -505,7 +508,11 @@ void TopBar::updateStoriesGeometry(int newWidth) {
 void TopBar::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
-	if (!_roundRect) {
+	if (Nano::GlassMode()
+		&& !_roundRect
+		&& Nano::Glass::PaintFrostedBar(p, this, rect())) {
+		return;
+	} else if (!_roundRect) {
 		p.fillRect(e->rect(), _st.bg);
 	} else {
 		_roundRect->paintSomeRounded(

@@ -56,7 +56,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_status_label.h"
 #include "info/profile/info_profile_top_bar_action_button.h"
 #include "info/profile/info_profile_values.h"
+#include "nano/nano_appearance.h"
 #include "nano/nano_badges.h"
+#include "nano/nano_glass.h"
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_menu_item.h"
@@ -1924,7 +1926,14 @@ void TopBar::paintEdges(
 
 void TopBar::paintEdges(QPainter &p, const QRect &clip) const {
 	if (!_solidBg) {
-		paintEdges(p, clip, st::boxDividerBg);
+		if (Nano::GlassMode()
+			&& Nano::Glass::PaintFrosted(
+				p,
+				const_cast<TopBar*>(this),
+				rect().intersected(clip))) {
+			return;
+		}
+		paintEdges(p, clip, Ui::Material::PageBg());
 	} else {
 		paintEdges(p, clip, *_solidBg);
 	}

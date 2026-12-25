@@ -40,9 +40,13 @@ rpl::producer<TextWithEntities> Text1() {
 	// nanoGram: lng_about_text1 calls the app official
 	return rpl::single(TextWithEntities{ Nano::Text(
 		"Неофициальный клиент Telegram на основе Telegram Desktop и Telegram API.\n"
-		"Шрифт Google Sans: The Google Sans Project Authors, лицензия OFL 1.1.",
+		"Шрифт Google Sans: The Google Sans Project Authors, лицензия OFL 1.1.\n"
+		"Шрифт Inter: The Inter Project Authors, лицензия OFL 1.1.\n"
+		"Liquid Glass: по мотивам Telegram for iOS (GPL) и AndroidLiquidGlass (Kyant, Apache 2.0).",
 		"An unofficial Telegram client based on Telegram Desktop and Telegram API.\n"
-		"Google Sans font: The Google Sans Project Authors, OFL 1.1.") });
+		"Google Sans font: The Google Sans Project Authors, OFL 1.1.\n"
+		"Inter font: The Inter Project Authors, OFL 1.1.\n"
+		"Liquid Glass: based on Telegram for iOS (GPL) and AndroidLiquidGlass (Kyant, Apache 2.0).") });
 }
 
 rpl::producer<TextWithEntities> Text2() {

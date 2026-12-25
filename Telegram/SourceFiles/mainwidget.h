@@ -148,6 +148,7 @@ public:
 	[[nodiscard]] std::vector<Window::SavedChat> chatStackForSave() const;
 	bool showBackFromStack(const SectionShow &params);
 	void orderWidgets();
+	void refreshNanoCard();
 	QPixmap grabForShowAnimation(const Window::SectionSlideParams &params);
 	void checkMainSectionToLayer();
 
@@ -357,6 +358,7 @@ private:
 	std::unique_ptr<Window::ConnectionState> _connecting;
 
 	const base::unique_qptr<Ui::PlainShadow> _sideShadow;
+	Ui::RpWidget *_nanoCardFrame = nullptr; // nanoGram: Liquid Glass
 	object_ptr<Ui::PlainShadow> _thirdShadow = { nullptr };
 	object_ptr<Ui::ResizeArea> _firstColumnResizeArea = { nullptr };
 	object_ptr<Ui::ResizeArea> _thirdColumnResizeArea = { nullptr };

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/main_window.h"
 
 #include "nano/nano_app_icon.h"
+#include "nano/nano_appearance.h"
 
 #include "api/api_updates.h"
 #include "storage/localstorage.h"
@@ -577,6 +578,13 @@ void MainWindow::init() {
 			recountGeometryConstraints();
 		}, lifetime());
 	}
+	Nano::GlassModeChanges() | rpl::on_next([=](bool glass) {
+		if (!glass) {
+			setProperty("nanoTitleHidden", false);
+		}
+		refreshTitleWidget();
+		recountGeometryConstraints();
+	}, lifetime());
 	refreshTitleWidget();
 	if constexpr (Core::BuildIsCanary) {
 		setupCanaryTitleLabel();
@@ -699,7 +707,8 @@ int MainWindow::computeMinHeight() const {
 
 void MainWindow::refreshTitleWidget() {
 	if (Ui::Platform::NativeWindowFrameSupported()
-		&& Core::App().settings().nativeWindowFrame()) {
+		&& Core::App().settings().nativeWindowFrame()
+		&& !Nano::GlassMode()) {
 		setNativeFrame(true);
 		if (Platform::NativeTitleRequiresShadow()) {
 			_titleShadow.create(this);

@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_controls.h"
 
+#include "nano/nano_appearance.h"
+
+#include "nano/nano_glass.h"
+
 #include "history/view/controls/history_view_bot_menu_button.h"
 
 #include "base/call_delayed.h"
@@ -2924,7 +2928,12 @@ void ComposeControls::init() {
 	_wrap->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
 		auto p = QPainter(_wrap.get());
+		if (nanoGlass()) {
+			paintNanoGlass(p);
+			return;
+		}
 		paintBackground(p, _wrap->rect(), clip);
+		paintNanoPill(p);
 	}, _wrap->lifetime());
 
 
@@ -5091,7 +5100,9 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		&& !_commentsShown->isHidden();
 	const auto giftToUser = _giftToUser
 		&& !_giftToUser->isHidden();
+	const auto nanoGap = nanoGlass() ? style::ConvertScale(4) : 0;
 	const auto fieldWidth = size.width()
+		- 7 * nanoGap
 		- (commentsShown
 			? (_commentsShown->width() + _st.commentsSkip)
 			: 0)
@@ -5147,6 +5158,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		left += _commentsShown->width() + _st.commentsSkip;
 	}
 	left += (_attachToggle || _sendAs) ? _st.padding.left() : _st.fieldLeft;
+	left += nanoGap;
 	if (_botMenu) {
 		const auto skip = st::historyBotMenuSkip;
 		_botMenu->moveToLeft(left + skip, buttonsTop + skip);
@@ -5157,7 +5169,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	}
 	if (_attachToggle) {
 		_attachToggle->moveToLeft(left, buttonsTop);
-		left += _attachToggle->width();
+		left += _attachToggle->width() + 3 * nanoGap;
 	}
 	if (_sendAs) {
 		_sendAs->moveToLeft(left, buttonsTop);
@@ -5184,9 +5196,9 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		_starsReaction->moveToRight(right, buttonsTop);
 		right += _starsReaction->width() + _st.starsSkip;
 	}
-	right += _st.padding.right();
+	right += _st.padding.right() + nanoGap;
 	_send->moveToRight(right, buttonsTop);
-	right += _send->width();
+	right += _send->width() + 2 * nanoGap;
 	if (_editStars) {
 		_editStars->moveToRight(right, buttonsTop);
 		right += _editStars->width();
@@ -5789,6 +5801,105 @@ void ComposeControls::updateAttachBotsMenu() {
 	) | rpl::on_next([=] {
 		updateOuterGeometry(_wrap->geometry());
 	}, _attachBotsMenu->lifetime());
+}
+
+bool ComposeControls::nanoGlass() const {
+	return Nano::GlassMode()
+		&& _regularWindow
+		&& !_backgroundRect
+		&& (&_st == &st::defaultComposeControls);
+}
+
+void ComposeControls::nanoRepaint() {
+	_wrap->update();
+}
+
+// The attach button, the field with the reply and the send button lie on
+// three pieces of glass, like in the main chat.
+void ComposeControls::paintNanoGlass(QPainter &p) {
+	const auto backdrop = Nano::Glass::Backdrop(
+		_regularWindow,
+		_wrap.get(),
+		_wrap->rect());
+	p.drawImage(0, 0, backdrop);
+
+	const auto skip = style::ConvertScale(2);
+	const auto size = _st.attach.height - 2 * skip;
+	const auto circle = [&](not_null<QWidget*> button) {
+		const auto g = button->geometry();
+		return QRectF(
+			g.x() + (g.width() - size) / 2.,
+			g.y() + (g.height() - size) / 2.,
+			size,
+			size);
+	};
+	const auto mine = [&](QWidget *button) {
+		return button
+			&& !button->isHidden()
+			&& button->parentWidget() == _wrap.get();
+	};
+	auto left = double(style::ConvertScale(8));
+	auto right = _wrap->width() - left;
+	auto shapes = std::vector<QRectF>();
+	if (mine(_attachToggle)) {
+		shapes.push_back(circle(_attachToggle));
+		left = shapes.back().right() + style::ConvertScale(6);
+	}
+	if (mine(_send.get())) {
+		shapes.push_back(circle(_send.get()));
+		right = shapes.back().left() - style::ConvertScale(6);
+	}
+	auto material = Nano::Glass::BarMaterial();
+	material.radius = size / 2.;
+	shapes.push_back(QRectF(
+		left,
+		skip,
+		right - left,
+		_wrap->height() - 2 * skip));
+	Nano::Glass::PaintGlass(p, backdrop, shapes, material);
+}
+
+// nanoGram: Material 3 filled message field. The field and the emoji button
+// paint with historyComposePillBg, the rounded pill behind them joins them
+// with the attach button; the send button sits on a tonal circle.
+void ComposeControls::paintNanoPill(QPainter &p) {
+	if (!_attachToggle
+		|| !_tabbedSelectorToggle
+		|| _attachToggle->isHidden()
+		|| _field->isHidden()
+		|| _tabbedSelectorToggle->isHidden()
+		|| _attachToggle->parentWidget() != _wrap.get()) {
+		return;
+	}
+	auto hq = PainterHighQualityEnabler(p);
+	const auto skip = style::ConvertScale(4);
+	const auto pad = style::ConvertScale(7);
+	const auto field = _field->geometry();
+	const auto emoji = _tabbedSelectorToggle->geometry();
+	const auto attach = _attachToggle->geometry();
+	const auto top = std::min(field.y() - pad, emoji.y() + skip);
+	const auto bottom = std::max(
+		field.y() + field.height() + pad,
+		emoji.y() + emoji.height() - skip);
+	const auto left = std::min(attach.x(), field.x()) + skip;
+	const auto right = std::max(emoji.x() + emoji.width(), field.x() + field.width()) - skip;
+	const auto pill = QRectF(left, top, right - left, bottom - top);
+	const auto radius = std::min(pill.height() / 2., double(style::ConvertScale(24)));
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::historyComposePillBg->c.alpha()
+		? st::historyComposePillBg
+		: st::filterInputInactiveBg); // transparent for the glass
+	p.drawRoundedRect(pill, radius, radius);
+	if (_send && !_send->isHidden() && _send->parentWidget() == _wrap.get()) {
+		const auto g = _send->geometry();
+		const auto size = std::min(g.width(), g.height()) - 2 * skip;
+		p.setBrush(st::sideBarBgActive);
+		p.drawEllipse(QRectF(
+			g.x() + (g.width() - size) / 2.,
+			g.y() + (g.height() - size) / 2.,
+			size,
+			size));
+	}
 }
 
 void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/jump_down_button.h"
 
+#include "ui/chat/nano_bar_hook.h"
+
 #include "ui/effects/ripple_animation.h"
 #include "ui/unread_badge_paint.h"
 #include "styles/style_chat_helpers.h"
@@ -38,9 +40,14 @@ void JumpDownButton::paintEvent(QPaintEvent *e) {
 
 	const auto over = isOver();
 	const auto down = isDown();
-	((over || down)
-		? _st.iconBelowOver
-		: _st.iconBelow).paint(p, _st.iconPosition, width());
+	const auto circle = QRect(
+		_st.rippleAreaPosition,
+		QSize(_st.rippleAreaSize, _st.rippleAreaSize));
+	if (!NanoBar.circle || !NanoBar.circle(p, this, circle)) {
+		((over || down)
+			? _st.iconBelowOver
+			: _st.iconBelow).paint(p, _st.iconPosition, width());
+	}
 	paintRipple(p, _st.rippleAreaPosition.x(), _st.rippleAreaPosition.y());
 	((over || down)
 		? _st.iconAboveOver

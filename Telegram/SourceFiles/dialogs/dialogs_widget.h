@@ -395,7 +395,10 @@ private:
 	object_ptr<Ui::JumpDownButton> _scrollToTop;
 	Ui::AbstractButton *_nanoFab = nullptr; // nanoGram: Material 3 FAB
 	base::unique_qptr<Ui::PopupMenu> _nanoFabMenu;
+	Ui::RpWidget *_nanoHeader = nullptr; // nanoGram: Liquid Glass
+	Ui::RpWidget *_nanoTabBar = nullptr;
 	void setupNanoFab();
+	void setupNanoGlass();
 	void updateNanoFabPosition();
 	bool _scrollToTopIsShown = false;
 	bool _forumSearchRequested = false;

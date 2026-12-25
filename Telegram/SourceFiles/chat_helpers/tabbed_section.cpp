@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/tabbed_section.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
+#include "ui/ui_utility.h"
+#include "styles/palette.h"
+
 #include "chat_helpers/tabbed_selector.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
@@ -40,6 +45,25 @@ TabbedSection::TabbedSection(
 	_selector->setBeforeHidingCallback(nullptr);
 
 	setAttribute(Qt::WA_OpaquePaintEvent, true);
+
+	// nanoGram: the wallpaper shines through the panel
+	const auto sheet = Ui::CreateChild<Ui::RpWidget>(this);
+	sheet->setAttribute(Qt::WA_TransparentForMouseEvents);
+	sizeValue() | rpl::on_next([=](QSize size) {
+		sheet->setGeometry(QRect(QPoint(), size));
+		sheet->raise();
+	}, sheet->lifetime());
+	sheet->paintRequest() | rpl::on_next([=](QRect clip) {
+		if (!Nano::GlassMode()) {
+			return;
+		}
+		auto p = QPainter(sheet);
+		p.setCompositionMode((st::windowBg->c.lightness() < 128)
+			? QPainter::CompositionMode_Screen
+			: QPainter::CompositionMode_Multiply);
+		Nano::Glass::PaintFrosted(p, sheet, clip);
+	}, sheet->lifetime());
+	sheet->show();
 }
 
 void TabbedSection::beforeHiding() {

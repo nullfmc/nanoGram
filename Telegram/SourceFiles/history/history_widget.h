@@ -1042,6 +1042,14 @@ private:
 	bool _justMarkingAsRead = false;
 	ChatHelpers::RichPasteOfferThrottle _richPasteOfferThrottle;
 
+	// nanoGram: Liquid Glass and the loading indicator.
+	void setupNanoGlass();
+	void refreshNanoGlass();
+	[[nodiscard]] bool nanoLoading() const;
+	void paintNanoField(Painter &p, QRect area);
+	Ui::Animations::Basic _nanoLoadingAnimation;
+	crl::time _nanoLoadingSince = 0;
+
 	object_ptr<Ui::PlainShadow> _topShadow;
 	bool _inGrab = false;
 

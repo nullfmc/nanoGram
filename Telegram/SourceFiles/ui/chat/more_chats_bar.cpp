@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/more_chats_bar.h"
 
+#include "ui/chat/nano_bar_hook.h"
+
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/shadow.h"
 #include "ui/text/text_options.h"
@@ -29,6 +31,9 @@ MoreChatsBar::MoreChatsBar(
 
 	_wrap.entity()->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
+		if (NanoBar.paint && NanoBar.paint(_wrap.entity())) {
+			return;
+		}
 		QPainter(_wrap.entity()).fillRect(clip, st::historyPinnedBg);
 	}, lifetime());
 	_wrap.setAttribute(Qt::WA_OpaquePaintEvent);

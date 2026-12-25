@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 
 #include "nano/nano_appearance.h"
+#include "nano/nano_demo.h"
 #include "nano/nano_badges.h"
 #include "nano/nano_plugins.h"
 
@@ -453,6 +454,7 @@ void Application::run() {
 	DEBUG_LOG(("Application Info: window created..."));
 
 	startDomain();
+	Nano::StartDemo(&_domain->active());
 	startTray();
 
 	_lastActivePrimaryWindow->firstShow();

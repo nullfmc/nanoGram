@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_contact_status.h"
 
+#include "ui/chat/nano_bar_hook.h"
+
 #include "lang/lang_keys.h"
 #include "ui/controls/userpic_button.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
@@ -346,6 +348,12 @@ ContactStatus::Bar::Bar(
 , _setBotPhoto(
 	SetupSetBotPhotoButton(
 		object_ptr<BgButton>(this, st::historyContactStatusButton))) {
+	paintRequest() | rpl::on_next([=] {
+		if (Ui::NanoBar.paint) {
+			Ui::NanoBar.paint(this);
+		}
+	}, lifetime());
+
 	_close->setAccessibleName(tr::lng_cancel(tr::now));
 	_unarchiveIcon->setAccessibleName(tr::lng_new_contact_unarchive(tr::now));
 	_reportIcon->setAccessibleName(tr::lng_report_spam(tr::now));
@@ -1212,6 +1220,9 @@ void BusinessBotStatus::Bar::showMenu() {
 }
 
 void BusinessBotStatus::Bar::paintEvent(QPaintEvent *e) {
+	if (Ui::NanoBar.paint && Ui::NanoBar.paint(this)) {
+		return;
+	}
 	QPainter p(this);
 	p.fillRect(e->rect(), st::historyContactStatusButton.bgColor);
 }
@@ -1409,6 +1420,9 @@ rpl::producer<> PaysStatus::Bar::removeClicks() const {
 }
 
 void PaysStatus::Bar::paintEvent(QPaintEvent *e) {
+	if (Ui::NanoBar.paint && Ui::NanoBar.paint(this)) {
+		return;
+	}
 	QPainter p(this);
 	p.fillRect(e->rect(), st::historyContactStatusButton.bgColor);
 }

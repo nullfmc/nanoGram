@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_widget.h"
 
 #include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
 #include "nano/nano_options.h"
 #include "nano/nano_sections.h"
 
@@ -1049,6 +1050,7 @@ void Widget::setupScrollUpButton() {
 	trackScroll(this);
 	updateScrollUpVisibility();
 	setupNanoFab();
+	setupNanoGlass();
 }
 
 void Widget::setupTouchChatPreview() {
@@ -1499,6 +1501,105 @@ void Widget::updateScrollUpPosition() {
 	}
 }
 
+// nanoGram: Liquid Glass brings the header and the tab bar of macOS.
+void Widget::setupNanoGlass() {
+	if (_layout != Layout::Main || !controller()->windowId().primary()) {
+		return;
+	}
+	const auto refresh = [=](bool glass) {
+		if (glass && !_nanoHeader) {
+			_nanoHeader = Nano::Glass::CreateHeader(this, controller(), [=] {
+				if (_nanoFab) {
+					_nanoFab->clicked({}, Qt::LeftButton);
+				}
+			});
+			_nanoTabBar = Nano::Glass::CreateTabBar(this, controller());
+		} else if (!glass && _nanoHeader) {
+			delete base::take(_nanoHeader);
+			delete base::take(_nanoTabBar);
+		}
+		if (_nanoFab) {
+			_nanoFab->setVisible(!glass);
+		}
+	};
+	refresh(Nano::GlassMode());
+
+	// the centered placeholder of the search
+	const auto hint = Ui::CreateChild<Ui::RpWidget>(_search->parentWidget());
+	hint->setAttribute(Qt::WA_TransparentForMouseEvents);
+	_search->geometryValue() | rpl::on_next([=](QRect geometry) {
+		hint->setGeometry(geometry);
+	}, hint->lifetime());
+	const auto refreshHint = [=] {
+		hint->setVisible(Nano::GlassMode()
+			&& !_search->isHidden()
+			&& !_search->hasFocus()
+			&& !_searchHasFocus
+			&& _search->getLastText().isEmpty()
+			&& !_searchState.inChat);
+		hint->raise();
+	};
+	rpl::merge(
+		_search->shownValue() | rpl::to_empty,
+		_search->focusedChanges() | rpl::to_empty,
+		_search->changes(),
+		Nano::GlassModeChanges() | rpl::to_empty
+	) | rpl::on_next([=] {
+		crl::on_main(hint, refreshHint);
+	}, hint->lifetime());
+	hint->paintRequest() | rpl::on_next([=] {
+		if (_searchState.inChat || !_search->getLastText().isEmpty()) {
+			return;
+		}
+		auto p = QPainter(hint);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto skip = style::ConvertScale(4);
+		const auto inner = QRectF(hint->rect()).adjusted(0, skip, 0, -skip);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::dialogsBg);
+		p.drawRect(hint->rect());
+		p.setBrush(st::filterInputInactiveBg);
+		p.drawRoundedRect(inner, inner.height() / 2., inner.height() / 2.);
+		auto color = st::windowSubTextFg->c;
+		const auto text = tr::lng_dlg_filter(tr::now);
+		const auto &font = st::normalFont;
+		const auto icon = style::ConvertScaleExact(15.);
+		const auto gap = style::ConvertScaleExact(8.);
+		const auto left = inner.center().x()
+			- (icon + gap + font->width(text)) / 2.;
+		const auto unit = icon / 15.;
+		const auto top = inner.center().y() - icon / 2.;
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(color, 1.5 * unit, Qt::SolidLine, Qt::RoundCap));
+		p.drawEllipse(QPointF(left + 6 * unit, top + 6 * unit), 5 * unit, 5 * unit);
+		p.drawLine(
+			QPointF(left + 9.8 * unit, top + 9.8 * unit),
+			QPointF(left + 14 * unit, top + 14 * unit));
+		p.setFont(font);
+		p.setPen(color);
+		p.drawText(
+			QRectF(left + icon + gap, inner.y(), inner.width(), inner.height()),
+			int(Qt::AlignLeft | Qt::AlignVCenter),
+			text);
+	}, hint->lifetime());
+	refreshHint();
+
+	Nano::GlassModeChanges() | rpl::on_next([=](bool glass) {
+		refresh(glass);
+		_mainMenu.toggle->setVisible(!glass && !controller()->filtersWidth());
+		_mainMenu.under->setVisible(!glass && !controller()->filtersWidth());
+		updateControlsGeometry();
+		update();
+	}, lifetime());
+	shownValue() | rpl::filter(rpl::mappers::_1) | rpl::on_next([=] {
+		if (_nanoHeader) {
+			_nanoHeader->show();
+			_nanoTabBar->setVisible(_nanoTabBar->width()
+				>= style::ConvertScale(200));
+		}
+	}, lifetime());
+}
+
 // nanoGram: Material 3 extended FAB "new chat" over the chat list.
 // Scrolling down shrinks it to a round icon button, scrolling up brings
 // the label back.
@@ -1600,6 +1701,12 @@ void Widget::setupNanoFab() {
 		_nanoFabMenu->addAction(tr::lng_menu_contacts(tr::now), [=] {
 			Nano::ShowContactsSection(window);
 		}, &st::menuIconUserShow);
+		if (_nanoHeader) {
+			_nanoFabMenu->popup(_nanoHeader->mapToGlobal(QPoint(
+				_nanoHeader->width() - style::ConvertScale(40),
+				_nanoHeader->height())));
+			return;
+		}
 		_nanoFabMenu->popup(fab->mapToGlobal(QPoint(0, -style::ConvertScale(8)))
 			- QPoint(0, _nanoFabMenu->height()));
 	});
@@ -1642,7 +1749,8 @@ void Widget::updateNanoFabPosition() {
 		return;
 	}
 	// only when the list is wide enough to show names
-	const auto visible = (_scroll->width() >= st::columnMinimalWidthLeft)
+	const auto visible = !Nano::GlassMode()
+		&& (_scroll->width() >= st::columnMinimalWidthLeft)
 		&& !_searchHasFocus;
 	_nanoFab->setVisible(visible);
 	_nanoFab->moveToRight(
@@ -1679,8 +1787,8 @@ void Widget::setupMainMenuToggle() {
 		controller()->filtersMenuChanged()
 	) | rpl::on_next([=] {
 		const auto filtersHidden = !controller()->filtersWidth();
-		_mainMenu.toggle->setVisible(filtersHidden);
-		_mainMenu.under->setVisible(filtersHidden);
+		_mainMenu.toggle->setVisible(filtersHidden && !_nanoHeader);
+		_mainMenu.under->setVisible(filtersHidden && !_nanoHeader);
 		_searchForNarrowLayout->setVisible(!filtersHidden);
 		updateControlsGeometry();
 	}, lifetime());
@@ -4607,6 +4715,11 @@ void Widget::updateControlsGeometry() {
 		return;
 	}
 	auto filterAreaTop = 0;
+	if (_nanoHeader) {
+		filterAreaTop = Nano::Glass::HeaderHeight();
+		_nanoHeader->setGeometry(0, 0, width(), filterAreaTop);
+		_nanoHeader->show();
+	}
 
 	const auto ratiow = anim::interpolate(
 		width(),
@@ -4617,7 +4730,7 @@ void Widget::updateControlsGeometry() {
 		? ((smallw - ratiow) / float64(smallw - _narrowWidth))
 		: 0.;
 
-	auto filterLeft = (controller()->filtersWidth()
+	auto filterLeft = ((controller()->filtersWidth() || _nanoHeader)
 		? st::dialogsFilterSkip
 		: (st::dialogsFilterPadding.x() + _mainMenu.toggle->width()))
 		+ st::dialogsFilterPadding.x();
@@ -4686,7 +4799,7 @@ void Widget::updateControlsGeometry() {
 				narrowRatio)
 			: (filterLeft + filterWidth);
 		_stories->setLayoutConstraints(
-			{ storiesLeft, filterTop + added },
+			{ storiesLeft, filterAreaTop + filterTop + added },
 			inFolderTitle ? style::al_left : style::al_right,
 			{ 0, expandedStoriesTop, barw, st::dialogsStoriesFull.height });
 	}
@@ -4701,6 +4814,20 @@ void Widget::updateControlsGeometry() {
 	updateLockUnlockPosition();
 
 	auto bottomSkip = 0;
+	if (_nanoTabBar) {
+		const auto wide = (width() >= style::ConvertScale(200));
+		const auto barHeight = Nano::Glass::TabBarHeight();
+		_nanoTabBar->setGeometry(
+			0,
+			height() - barHeight,
+			width(),
+			barHeight);
+		_nanoTabBar->setVisible(wide);
+		_nanoTabBar->raise();
+		if (wide) {
+			bottomSkip = barHeight;
+		}
+	}
 	const auto putBottomButton = [&](auto &button) {
 		if (button && !button->isHidden()) {
 			const auto buttonHeight = button->height();

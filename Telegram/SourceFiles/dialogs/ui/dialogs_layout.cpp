@@ -491,9 +491,10 @@ void PaintRow(
 	// rounded shape, the ripple stays inside it.
 	auto pill = QPainterPath();
 	{
-		const auto skipX = style::ConvertScale(8);
-		const auto skipY = style::ConvertScale(2);
-		const auto radius = style::ConvertScale(20);
+		const auto glass = Nano::GlassMode();
+		const auto skipX = style::ConvertScale(glass ? 5 : 8);
+		const auto skipY = style::ConvertScale(glass ? 0 : 2);
+		const auto radius = style::ConvertScale(glass ? 12 : 20);
 		pill.addRoundedRect(
 			QRectF(QRect(geometry).adjusted(skipX, skipY, -skipX, -skipY)),
 			radius,
@@ -507,6 +508,17 @@ void PaintRow(
 		p.drawPath(pill);
 	} else {
 		p.fillRect(geometry, bg);
+		if (Nano::GlassMode()
+			&& geometry.width() >= st::columnMinimalWidthLeft) {
+			auto line = st::windowSubTextFg->c;
+			line.setAlphaF(0.17);
+			p.fillRect(
+				context.st->nameLeft,
+				geometry.y() + geometry.height() - 1,
+				geometry.width() - context.st->nameLeft,
+				1,
+				line);
+		}
 	}
 	if (!(flags & Flag::TopicJumpRipple)) {
 		auto ripple = context.active

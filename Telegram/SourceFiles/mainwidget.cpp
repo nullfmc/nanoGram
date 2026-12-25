@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mainwidget.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
+
 #include "api/api_updates.h"
 #include "api/api_views.h"
 #include "data/components/scheduled_messages.h"
@@ -290,6 +293,20 @@ MainWidget::MainWidget(
 , _changelogs(Core::Changelogs::Create(&controller->session())) {
 	if (_dialogs) {
 		setupConnectingWidget();
+	}
+	Nano::GlassModeChanges() | rpl::on_next([=](bool glass) {
+		if (!glass && _nanoCardFrame) {
+			delete base::take(_nanoCardFrame);
+			if (_sideShadow) {
+				_sideShadow->setVisible(!isOneColumn());
+			}
+		}
+		updateControlsGeometry();
+	}, lifetime());
+	if (_dialogs) {
+		_dialogs->shownValue() | rpl::on_next([=] {
+			refreshNanoCard();
+		}, lifetime());
 	}
 
 	_history->cancelRequests(
@@ -2432,6 +2449,9 @@ void MainWidget::orderWidgets() {
 	if (_dialogs) {
 		_dialogs->raiseWithTooltip();
 	}
+	if (_nanoCardFrame) {
+		_nanoCardFrame->raise();
+	}
 	if (_player) {
 		_player->raise();
 	}
@@ -2784,7 +2804,17 @@ void MainWidget::updateControlsGeometry() {
 			accumulate_min(
 				dialogsWidth,
 				width() - st::columnMinimalWidthMain);
-			_dialogs->setGeometryToLeft(0, 0, dialogsWidth, height());
+			const auto card = Nano::GlassMode()
+				? Nano::Glass::CardMargin()
+				: 0;
+			_dialogs->setGeometryToLeft(
+				card,
+				card,
+				dialogsWidth - card - card / 2,
+				height() - 2 * card);
+			if (_nanoCardFrame) {
+				_nanoCardFrame->setGeometry(0, 0, dialogsWidth, height());
+			}
 		}
 		if (_sideShadow) {
 			_sideShadow->setGeometryToLeft(
@@ -2841,6 +2871,7 @@ void MainWidget::updateControlsGeometry() {
 			mainSectionGeometry,
 			_contentScrollAddToY);
 	}
+	refreshNanoCard();
 	refreshResizeAreas();
 	if (_player) {
 		_player->entity()->updateDropdownsGeometry();
@@ -2849,6 +2880,24 @@ void MainWidget::updateControlsGeometry() {
 	_contentScrollAddToY = 0;
 
 	floatPlayerUpdatePositions();
+}
+
+void MainWidget::refreshNanoCard() {
+	const auto glass = Nano::GlassMode() && _dialogs;
+	const auto shown = glass && !isOneColumn();
+	if (glass && !_nanoCardFrame) {
+		_nanoCardFrame = Nano::Glass::CreateCardFrame(this, _controller);
+		_nanoCardFrame->setGeometry(0, 0, _dialogsWidth, height());
+		orderWidgets();
+	}
+	if (_nanoCardFrame) {
+		_nanoCardFrame->setVisible(shown && !_dialogs->isHidden());
+	}
+	if (_sideShadow && glass) {
+		_sideShadow->hide();
+	}
+	// the round buttons of the card replace the window title
+	window()->setProperty("nanoTitleHidden", shown && !isHidden());
 }
 
 void MainWidget::destroyThirdSection() {
@@ -3138,7 +3187,7 @@ bool MainWidget::eventFilter(QObject *o, QEvent *e) {
 void MainWidget::handleAdaptiveLayoutUpdate() {
 	showAll();
 	if (_sideShadow) {
-		_sideShadow->setVisible(!isOneColumn());
+		_sideShadow->setVisible(!isOneColumn() && !Nano::GlassMode());
 	}
 	if (_player) {
 		_player->updateAdaptiveLayout();

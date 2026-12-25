@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_widget.h"
 
 #include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
+#include "ui/chat/nano_bar_hook.h"
 
 #include "api/api_compose_with_ai.h"
 #include "api/api_editing.h"
@@ -411,7 +413,9 @@ HistoryWidget::HistoryWidget(
 		crossAxis);
 	_scroll->scrolls() | rpl::on_next([=] {
 		handleScroll();
+		refreshNanoGlass();
 	}, lifetime());
+	setupNanoGlass();
 	_scroll->setOverscrollTypes(
 		Ui::ElasticScroll::OverscrollType::Real,
 		Ui::ElasticScroll::OverscrollType::Real);
@@ -4312,7 +4316,7 @@ void HistoryWidget::updateControlsVisibility() {
 	};
 
 	if (!_showAnimation) {
-		_topShadow->setVisible(_peer != nullptr);
+		_topShadow->setVisible(_peer != nullptr && !Nano::GlassMode());
 		_topBar->setVisible(_peer != nullptr);
 	}
 	_cornerButtons.updateJumpDownVisibility();
@@ -6387,7 +6391,7 @@ void HistoryWidget::showAnimated(
 
 	hideChildWidgets();
 	if (params.withTopBarShadow && !fromBottom) {
-		_topShadow->show();
+		_topShadow->setVisible(!Nano::GlassMode());
 	}
 
 	if (_history && !fromBottom) {
@@ -6546,7 +6550,7 @@ void HistoryWidget::finishAnimating() {
 		return;
 	}
 	_showAnimation = nullptr;
-	_topShadow->setVisible(_peer != nullptr);
+	_topShadow->setVisible(_peer != nullptr && !Nano::GlassMode());
 	_topBar->setVisible(_peer != nullptr);
 	_cornerButtons.finishAnimations();
 }
@@ -7683,8 +7687,9 @@ void HistoryWidget::moveFieldControls() {
 // (_attachDocument|_attachPhoto) _field (_ttlInfo) (_scheduled) (_giftToUser) (_silent|_cmdStart|_kbShow) (_toggleSuggestPost) (_kbHide|_tabbedSelectorToggle) _send
 // (_botStart|_unblock|_joinChannel|_muteUnmute|_reportMessages)
 
+	const auto nanoGap = Nano::GlassMode() ? style::ConvertScale(4) : 0;
 	auto buttonsBottom = bottom - _attachToggle->height();
-	auto left = st::historySendRight;
+	auto left = st::historySendRight + nanoGap;
 	if (_botMenu) {
 		const auto skip = st::historyBotMenuSkip;
 		_botMenu->moveToLeft(left + skip, buttonsBottom + skip);
@@ -7694,7 +7699,7 @@ void HistoryWidget::moveFieldControls() {
 		_replaceMedia->moveToLeft(left, buttonsBottom);
 	}
 	_attachToggle->moveToLeft(left, buttonsBottom);
-	left += _attachToggle->width();
+	left += _attachToggle->width() + 3 * nanoGap;
 	if (_sendAs) {
 		_sendAs->moveToLeft(left, buttonsBottom);
 		left += _sendAs->width();
@@ -7707,8 +7712,9 @@ void HistoryWidget::moveFieldControls() {
 			left,
 			bottom - fieldHeight() - st::historySendPadding);
 	}
-	auto right = st::historySendRight;
-	_send->moveToRight(right, buttonsBottom); right += _send->width();
+	auto right = st::historySendRight + nanoGap;
+	_send->moveToRight(right, buttonsBottom);
+	right += _send->width() + 2 * nanoGap;
 	_voiceRecordBar->moveToLeft(0, bottom - _voiceRecordBar->height());
 	_tabbedSelectorToggle->moveToRight(right, buttonsBottom);
 	_botKeyboardHide->moveToRight(right, buttonsBottom);
@@ -7775,6 +7781,7 @@ void HistoryWidget::moveFieldControls() {
 void HistoryWidget::updateFieldSize() {
 	const auto kbShowShown = _history && !_kbShown && _keyboard->hasMarkup();
 	auto fieldWidth = width()
+		- (Nano::GlassMode() ? 7 * style::ConvertScale(4) : 0)
 		- _attachToggle->width()
 		- st::historySendRight
 		- _send->width()
@@ -8330,7 +8337,7 @@ QPixmap HistoryWidget::grabForShowAnimation(
 	_inGrab = false;
 	updateControlsGeometry();
 	if (params.withTopBarShadow) {
-		_topShadow->show();
+		_topShadow->setVisible(!Nano::GlassMode());
 	}
 	return result;
 }
@@ -11496,6 +11503,137 @@ void HistoryWidget::updateField() {
 	rtlupdate(0, fieldAreaTop, width(), height() - fieldAreaTop);
 }
 
+void HistoryWidget::setupNanoGlass() {
+	Nano::Glass::RegisterHost(this, controller(), [=](
+			QImage &image,
+			QRect area) {
+		if (!_list || _list->isHidden() || _scroll->isHidden()) {
+			return;
+		}
+		const auto shift = _list->mapTo(this, QPoint());
+		const auto part = area.translated(-shift).intersected(_list->rect());
+		if (part.isEmpty()) {
+			return;
+		}
+		_list->render(
+			&image,
+			part.topLeft() + shift - area.topLeft(),
+			QRegion(part),
+			QWidget::DrawChildren);
+	});
+	Ui::NanoBar.skip = [] {
+		return Nano::GlassMode() ? style::ConvertScale(12) : 0;
+	};
+	Ui::NanoBar.paint = [](QWidget *bar) {
+		if (!Nano::GlassMode()) {
+			return false;
+		}
+		const auto backdrop = Nano::Glass::Backdrop(bar, bar->rect());
+		if (backdrop.isNull()) {
+			return false;
+		}
+		const auto side = style::ConvertScale(8);
+		const auto skip = style::ConvertScale(2);
+		auto p = QPainter(bar);
+		p.drawImage(0, 0, backdrop);
+		auto material = Nano::Glass::BarMaterial();
+		material.radius = style::ConvertScale(18);
+		Nano::Glass::PaintGlass(
+			p,
+			backdrop,
+			{ QRectF(bar->rect().marginsRemoved({ side, skip, side, skip })) },
+			material);
+		return true;
+	};
+	Ui::NanoBar.circle = [](QPainter &p, QWidget *button, QRect circle) {
+		if (!Nano::GlassMode()) {
+			return false;
+		}
+		const auto backdrop = Nano::Glass::Backdrop(button, button->rect());
+		if (backdrop.isNull()) {
+			return false;
+		}
+		Nano::Glass::PaintGlass(
+			p,
+			backdrop,
+			{ QRectF(circle) },
+			Nano::Glass::BarMaterial());
+		return true;
+	};
+	Nano::GlassModeChanges() | rpl::on_next([=] {
+		updateControlsGeometry();
+		_topBars->resize(_topBars->width() + 1, _topBars->height());
+		updateControlsGeometry();
+		_topBar->updateControlsVisibility();
+		_topBar->resize(_topBar->width() + 1, _topBar->height());
+		updateControlsGeometry();
+		update();
+	}, lifetime());
+	_nanoLoadingAnimation.init([=] {
+		if (!nanoLoading()) {
+			update();
+			return false;
+		}
+		update(Nano::Glass::LoadingRect(rect()));
+		return true;
+	});
+}
+
+void HistoryWidget::refreshNanoGlass() {
+	if (!Nano::GlassMode()) {
+		return;
+	}
+	_topBar->update();
+	_topBars->update();
+	const auto top = _scroll->y() + _scroll->height();
+	update(0, top, width(), height() - top);
+}
+
+bool HistoryWidget::nanoLoading() const {
+	return _history && (_firstLoadRequest > 0) && !isHidden();
+}
+
+// The attach button, the field with the reply above it and the send button
+// lie on three pieces of glass.
+void HistoryWidget::paintNanoField(Painter &p, QRect area) {
+	const auto backdrop = Nano::Glass::Backdrop(controller(), this, area);
+	p.save();
+	p.translate(area.topLeft());
+	p.drawImage(0, 0, backdrop);
+	{
+		const auto skip = style::ConvertScale(2);
+		const auto size = _attachToggle->height() - 2 * skip;
+		const auto circle = [&](not_null<QWidget*> button) {
+			const auto g = button->geometry().translated(-area.topLeft());
+			return QRectF(
+				g.x() + (g.width() - size) / 2.,
+				g.y() + (g.height() - size) / 2.,
+				size,
+				size);
+		};
+		auto left = style::ConvertScale(8);
+		auto right = area.width() - left;
+		auto shapes = std::vector<QRectF>();
+		if (!_attachToggle->isHidden()) {
+			shapes.push_back(circle(_attachToggle.data()));
+			left = int(shapes.back().right()) + style::ConvertScale(6);
+		}
+		if (!_send->isHidden()) {
+			shapes.push_back(circle(_send.get()));
+			right = int(shapes.back().left()) - style::ConvertScale(6);
+		}
+		auto material = Nano::Glass::BarMaterial();
+		material.radius = size / 2.;
+		Nano::Glass::PaintGlass(p, backdrop, shapes, material);
+		Nano::Glass::PaintGlass(
+			p,
+			backdrop,
+			{ QRectF(left, skip, right - left, area.height() - 2 * skip) },
+			material);
+	}
+	p.restore();
+}
+
 void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 	_repaintFieldScheduled = false;
 
@@ -11514,8 +11652,12 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 	}
 	p.setInactive(
 		controller()->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
-	p.fillRect(myrtlrect(0, backy, width(), backh), st::historyReplyBg);
-	{
+	if (Nano::GlassMode()) {
+		paintNanoField(p, QRect(0, backy, width(), backh));
+	} else {
+		p.fillRect(myrtlrect(0, backy, width(), backh), st::historyReplyBg);
+	}
+	if (!Nano::GlassMode()) {
 		// nanoGram: Material 3 filled message field. The field and the
 		// emoji button paint with historyComposePillBg, so the pill behind
 		// them is seamless; the send button sits on a tonal circle.
@@ -11839,6 +11981,18 @@ void HistoryWidget::paintEvent(QPaintEvent *e) {
 
 	Painter p(this);
 	const auto clip = e->rect();
+	if (nanoLoading()) {
+		if (!_nanoLoadingAnimation.animating()) {
+			_nanoLoadingSince = crl::now();
+			_nanoLoadingAnimation.start();
+		}
+		Nano::Glass::PaintLoading(
+			p,
+			controller(),
+			this,
+			rect(),
+			_nanoLoadingSince);
+	}
 	if (_list) {
 		const auto restrictionHidden = fieldOrDisabledShown()
 			|| isRecording();
@@ -11849,6 +12003,26 @@ void HistoryWidget::paintEvent(QPaintEvent *e) {
 			|| _suggestOptions) {
 			if (!isSearching()) {
 				drawField(p, clip);
+			}
+		}
+		if (Nano::GlassMode() && !restrictionHidden) {
+			for (const auto button : std::initializer_list<QWidget*>{
+				_unblock.data(),
+				_botStart.data(),
+				_joinChannel.data(),
+				_muteUnmute.data(),
+				_reportMessages.data(),
+			}) {
+				if (!button->isHidden()) {
+					const auto top = _scroll->y() + _scroll->height();
+					const auto bottom = button->y() + button->height();
+					Nano::Glass::PaintBar(
+						p,
+						controller(),
+						this,
+						QRect(0, top, width(), bottom - top));
+					break;
+				}
 			}
 		}
 	} else {

@@ -1764,6 +1764,10 @@ PRIVATE
     nano/nano_appearance.cpp
     nano/nano_badges.cpp
     nano/nano_badges.h
+    nano/nano_glass.cpp
+    nano/nano_glass.h
+    nano/nano_demo.cpp
+    nano/nano_demo.h
     nano/nano_hack.cpp
     nano/nano_hack.h
     nano/nano_plugins.cpp

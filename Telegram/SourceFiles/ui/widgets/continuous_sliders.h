@@ -165,6 +165,7 @@ public:
 		update();
 	}
 	void disablePaint(bool disabled);
+	[[nodiscard]] bool nanoGlass() const;
 
 	template <
 		typename Value,

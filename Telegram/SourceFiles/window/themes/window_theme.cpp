@@ -442,6 +442,7 @@ bool InitializeFromCache(
 	if (!style::main_palette::load(cache.colors)) {
 		return false;
 	}
+	Nano::AdjustIncomingBubbles(); // the cache keeps the colors of the theme
 	Background()->saveAdjustableColors();
 	if (!background.isNull()) {
 		applyBackground(std::move(background), cache.tiled, nullptr);

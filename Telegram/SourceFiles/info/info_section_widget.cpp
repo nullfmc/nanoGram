@@ -124,7 +124,9 @@ std::shared_ptr<Window::SectionMemento> SectionWidget::createMemento() {
 
 object_ptr<Ui::LayerWidget> SectionWidget::moveContentToLayer(
 		QRect bodyGeometry) {
-	if (_content->controller()->wrap() != Wrap::Narrow
+	// nanoGram: stays on the right, see Memento::createLayer
+	if ((true)
+		|| _content->controller()->wrap() != Wrap::Narrow
 		|| width() < LayerWidget::MinimalSupportedWidth()) {
 		return nullptr;
 	}

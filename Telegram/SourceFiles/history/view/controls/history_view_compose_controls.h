@@ -418,7 +418,15 @@ private:
 	bool updateReplaceMediaButton();
 	void startMediaReplace();
 	void updateOuterGeometry(QRect rect);
+
+public:
+	void nanoRepaint(); // the chat below the glass has moved
+
+private:
 	void paintBackground(QPainter &p, QRect full, QRect clip);
+	void paintNanoPill(QPainter &p);
+	[[nodiscard]] bool nanoGlass() const;
+	void paintNanoGlass(QPainter &p);
 
 	[[nodiscard]] auto baseSendButtonType() const;
 	[[nodiscard]] auto computeSendButtonType() const;

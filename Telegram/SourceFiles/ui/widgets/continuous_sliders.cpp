@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/widgets/continuous_sliders.h"
 
+#include "ui/nano_cupertino.h"
+#include "styles/palette.h"
+
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "base/timer.h"
@@ -266,6 +269,67 @@ void FilledSlider::paintEvent(QPaintEvent *e) {
 
 MediaSlider::MediaSlider(QWidget *parent, const style::MediaSlider &st) : ContinuousSlider(parent)
 , _st(st) {
+	// nanoGram: settings sliders with a drop of glass
+	const auto suitable = (_st.activeFg->c == st::mediaPlayerActiveFg->c)
+		&& (_st.seekSize.height() >= style::ConvertScale(12));
+	if (suitable) {
+		Cupertino::AttachSliderDrop(this, [=]()
+		-> std::optional<Cupertino::DropDescriptor> {
+			if (!nanoGlass()) {
+				return std::nullopt;
+			}
+			const auto thumb = style::ConvertScaleExact(18.);
+			const auto wide = thumb * 1.5;
+			const auto line = style::ConvertScaleExact(5.);
+			const auto middle = height() / 2.;
+			const auto half = _st.seekSize.width() / 2.;
+			const auto length = width() - 2. * half;
+			const auto x = half + getCurrentValue() * length;
+			const auto full = double(width());
+			const auto active = isDisabled()
+				? _st.activeFgDisabled->c
+				: st::windowBgActive->c;
+			const auto dark = (st::windowBg->c.lightness() < 128);
+			const auto inactive = dark
+				? QColor(74, 82, 93)
+				: QColor(208, 208, 216);
+			return Cupertino::DropDescriptor{
+				.place = QRectF(
+					x - wide / 2.,
+					middle - thumb / 2.,
+					wide,
+					thumb),
+				.held = isChanging(),
+				.follow = isChanging(),
+				.track = [=](QPainter &p, double at) {
+					auto hq = PainterHighQualityEnabler(p);
+					const auto top = middle - line / 2.;
+					p.setPen(Qt::NoPen);
+					p.setBrush(inactive);
+					p.drawRoundedRect(
+						QRectF(0, top, full, line),
+						line / 2.,
+						line / 2.);
+					p.setBrush(active);
+					p.drawRoundedRect(
+						QRectF(0, top, std::max(at, line), line),
+						line / 2.,
+						line / 2.);
+				},
+			};
+		});
+	}
+}
+
+bool MediaSlider::nanoGlass() const {
+	return Cupertino::Enabled()
+		&& isHorizontal()
+		&& _alwaysDisplayMarker
+		&& !_paintDisabled
+		&& _dividers.empty()
+		&& !_overrides.activeFg
+		&& (_st.activeFg->c == st::mediaPlayerActiveFg->c)
+		&& (_st.seekSize.height() >= style::ConvertScale(12));
 }
 
 QSize MediaSlider::getSeekDecreaseSize() const {
@@ -337,7 +401,7 @@ void MediaSlider::setColorOverrides(ColorOverrides overrides) {
 }
 
 void MediaSlider::paintEvent(QPaintEvent *e) {
-	if (_paintDisabled) {
+	if (_paintDisabled || nanoGlass()) {
 		return;
 	}
 	auto p = QPainter(this);

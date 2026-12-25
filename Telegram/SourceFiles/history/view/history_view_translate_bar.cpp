@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_translate_bar.h"
 
+#include "ui/chat/nano_bar_hook.h"
+
 #include "boxes/translate_box.h"
 #include "ui/boxes/about_cocoon_box.h"
 #include "chat_helpers/stickers_lottie.h"
@@ -292,6 +294,9 @@ void TranslateBar::setup(not_null<History*> history) {
 
 	button->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
+		if (Ui::NanoBar.paint && Ui::NanoBar.paint(button)) {
+			return;
+		}
 		QPainter(button).fillRect(clip, st::historyComposeButtonBg);
 	}, button->lifetime());
 

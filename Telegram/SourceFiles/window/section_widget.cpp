@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/section_widget.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_glass.h"
+
 #include "mainwidget.h"
 #include "mainwindow.h"
 #include "ui/ui_utility.h"
@@ -363,6 +366,13 @@ void SectionWidget::PaintBackground(
 		}
 	}
 
+	if (Nano::GlassMode()
+		&& controller->content()->isAncestorOf(widget)) {
+		// nanoGram: one wallpaper lies under the chat list and the chat
+		auto p = QPainter(widget);
+		Nano::Glass::PaintWallpaper(p, controller, widget, clip);
+		return;
+	}
 	PaintBackground(
 		theme,
 		widget,

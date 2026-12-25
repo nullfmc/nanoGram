@@ -1834,7 +1834,12 @@ SessionController::SessionController(
 	}, lifetime());
 
 	const auto processFiltersMenu = [this] {
-		if (Nano::NavigationRail()) {
+		if (Nano::GlassMode()) {
+			// the tab bar below the chats replaces the rail
+			content()->toggleFiltersMenu(
+				SessionNavigation::session().data().chatsFilters().has());
+			toggleFiltersMenu(false);
+		} else if (Nano::NavigationRail()) {
 			content()->toggleFiltersMenu(
 				SessionNavigation::session().data().chatsFilters().has());
 			toggleFiltersMenu(enoughSpaceForFilters());
@@ -1849,6 +1854,9 @@ SessionController::SessionController(
 			toggleFiltersMenu(false);
 		}
 	};
+	Nano::GlassModeChanges() | rpl::on_next([=] {
+		processFiltersMenu();
+	}, lifetime());
 	rpl::merge(
 		enoughSpaceForFiltersValue() | rpl::skip(1) | rpl::to_empty,
 		Core::App().settings().chatFiltersHorizontalChanges() | rpl::to_empty,

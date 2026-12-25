@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/tabbed_panel.h"
 
+#include "ui/nano_cupertino.h"
+
 #include "ui/widgets/shadow.h"
 #include "ui/image/image_prepare.h"
 #include "ui/ui_utility.h"
@@ -139,6 +141,15 @@ TabbedPanel::TabbedPanel(
 	}, lifetime());
 
 	setAttribute(Qt::WA_OpaquePaintEvent, false);
+
+	Ui::Cupertino::AttachSheet({
+		.widget = this,
+		.inner = [=] { return innerRect(); },
+		.suitable = [=] {
+			return (_selector->st().bg->c == st::emojiPanBg->c);
+		},
+		.radius = st::emojiPanRadius,
+	});
 
 	hideChildren();
 	hide();
@@ -411,6 +422,7 @@ QImage TabbedPanel::grabForAnimation() {
 	if (_selector) {
 		QPainter p(&result);
 		Ui::RenderWidget(p, _selector, _selector->pos());
+		Ui::Cupertino::PaintSheet(p, this);
 	}
 
 	_a_show = base::take(showAnimation);

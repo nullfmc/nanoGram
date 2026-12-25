@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/widgets/chat_filters_tabs_slider.h"
 
+#include "ui/nano_cupertino.h"
+
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
 #include "ui/widgets/side_bar_button.h"
@@ -260,15 +262,30 @@ void ChatsFiltersTabs::paintEvent(QPaintEvent *e) {
 		const auto right = std::min(range.left + range.width + padX, width());
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::sideBarBgActive);
+		p.setBrush(Cupertino::Enabled()
+			? st::windowBgActive
+			: st::sideBarBgActive);
 		const auto shift = (activeIndex >= 0
 			&& activeIndex < int(_sections.size()))
 			? _sections[activeIndex].horizontalShift
 			: 0;
-		p.drawRoundedRect(
-			QRectF(left + shift, cy - h / 2., right - left, h),
-			h / 2.,
-			h / 2.);
+		if (Cupertino::Enabled()) {
+			// a line under the folder like on macOS
+			const auto line = style::ConvertScaleExact(2.);
+			p.drawRoundedRect(
+				QRectF(
+					range.left + shift,
+					height() - line,
+					range.width,
+					2. * line),
+				line,
+				line);
+		} else {
+			p.drawRoundedRect(
+				QRectF(left + shift, cy - h / 2., right - left, h),
+				h / 2.,
+				h / 2.);
+		}
 	}
 
 	const auto drawSection = [&](Section &section) {
@@ -322,7 +339,10 @@ void ChatsFiltersTabs::paintEvent(QPaintEvent *e) {
 				== ChatsFiltersTabsMode::IconsOnly)
 				? 0
 				: section.label.maxWidth();
-			p.setPen(anim::pen(_st.labelFg, _st.labelFgActive, active));
+			p.setPen(anim::pen(
+				_st.labelFg,
+				Cupertino::Enabled() ? st::windowFg : _st.labelFgActive,
+				active));
 			if (icon) {
 				icon->paint(
 					p,
