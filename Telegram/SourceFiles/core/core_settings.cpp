@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/core_settings.h"
 
+#include "nano/nano_appearance.h"
 #include "base/platform/base_platform_info.h"
 #include "calls/group/calls_group_common.h"
 #include "chat_helpers/spellchecker_locale_ids.h"
@@ -1562,6 +1563,12 @@ void Settings::writePrefImpl<QByteArray>(
 }
 
 QString Settings::getSoundPath(const QString &key) const {
+	if (key == u"call_incoming"_q) {
+		const auto path = Nano::RingtonePath();
+		if (!path.isEmpty()) {
+			return path;
+		}
+	}
 	auto it = _soundOverrides.find(key);
 	if (it != _soundOverrides.end()) {
 		return it->second;

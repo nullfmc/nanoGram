@@ -60,6 +60,18 @@ void SetBubbleTails(bool enabled);
 [[nodiscard]] bool BubbleShadow();
 void SetBubbleShadow(bool enabled);
 
+// The sound of an incoming call. Own: a copy of the file of the user.
+enum class Ringtone {
+	Default,
+	Nano,
+	Own,
+};
+[[nodiscard]] Ringtone CurrentRingtone();
+void SetRingtone(Ringtone value);
+[[nodiscard]] QString RingtonePath(); // Empty for the default one.
+[[nodiscard]] QString OwnRingtoneName(); // Empty if there is no file.
+bool SetOwnRingtone(const QString &path);
+
 // Hides chat previews, notification texts and the phone number.
 [[nodiscard]] bool StreamerMode();
 void SetStreamerMode(bool enabled, not_null<Main::Session*> session);

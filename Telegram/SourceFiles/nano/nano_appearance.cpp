@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <array>
 
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QSaveFile>
@@ -433,6 +434,71 @@ bool BubbleShadow() {
 void SetBubbleShadow(bool enabled) {
 	SetValue("bubble_shadow", enabled ? 1 : 0);
 	style::NotifyPaletteChanged();
+}
+
+namespace {
+
+[[nodiscard]] QString OwnRingtonePath() {
+	return cWorkingDir() + u"tdata/nanogram_ringtone"_q;
+}
+
+[[nodiscard]] QString OwnRingtoneNamePath() {
+	return cWorkingDir() + u"tdata/nanogram_ringtone_name"_q;
+}
+
+[[nodiscard]] bool WriteFile(const QString &path, const QByteArray &data) {
+	auto file = QSaveFile(path);
+	return file.open(QIODevice::WriteOnly)
+		&& (file.write(data) == data.size())
+		&& file.commit();
+}
+
+} // namespace
+
+Ringtone CurrentRingtone() {
+	const auto value = Value("ringtone", 0);
+	return (value == int(Ringtone::Nano))
+		? Ringtone::Nano
+		: (value == int(Ringtone::Own) && QFile::exists(OwnRingtonePath()))
+		? Ringtone::Own
+		: Ringtone::Default;
+}
+
+void SetRingtone(Ringtone value) {
+	SetValue("ringtone", int(value));
+}
+
+QString RingtonePath() {
+	switch (CurrentRingtone()) {
+	case Ringtone::Nano: return u":/sounds/nano_ringtone.opus"_q;
+	case Ringtone::Own: return OwnRingtonePath();
+	case Ringtone::Default: break;
+	}
+	return QString();
+}
+
+QString OwnRingtoneName() {
+	if (!QFile::exists(OwnRingtonePath())) {
+		return QString();
+	}
+	auto file = QFile(OwnRingtoneNamePath());
+	const auto name = file.open(QIODevice::ReadOnly)
+		? QString::fromUtf8(file.readAll()).trimmed()
+		: QString();
+	return name.isEmpty() ? u"mp3"_q : name;
+}
+
+bool SetOwnRingtone(const QString &path) {
+	auto file = QFile(path);
+	if (!file.open(QIODevice::ReadOnly)
+		|| !WriteFile(OwnRingtonePath(), file.readAll())) {
+		return false;
+	}
+	[[maybe_unused]] const auto named = WriteFile(
+		OwnRingtoneNamePath(),
+		QFileInfo(path).fileName().toUtf8());
+	SetRingtone(Ringtone::Own);
+	return true;
 }
 
 bool StreamerMode() {

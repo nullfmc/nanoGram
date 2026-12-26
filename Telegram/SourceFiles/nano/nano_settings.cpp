@@ -11,9 +11,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_user_privacy.h"
 #include "apiwrap.h"
+#include "base/timer.h"
 #include "core/application.h"
+#include "core/core_settings.h"
+#include "core/file_utilities.h"
 #include "core/version.h"
 #include "main/main_session.h"
+#include "media/audio/media_audio_track.h"
 #include "nano/nano_app_icon.h"
 #include "nano/nano_appearance.h"
 #include "nano/nano_glass.h"
@@ -33,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
@@ -343,6 +348,145 @@ void AddAnimations(not_null<Ui::VerticalLayout*> container) {
 		},
 		int(CurrentAnimationMode()),
 		[](int index) { SetAnimationMode(AnimationMode(index)); });
+}
+
+void AddRingtones(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller) {
+	struct State {
+		std::unique_ptr<Media::Audio::Track> track;
+		rpl::variable<bool> playing = false;
+		rpl::variable<QString> own;
+		base::Timer timer;
+	};
+	const auto state = container->lifetime().make_state<State>();
+	const auto group = std::make_shared<Ui::RadiobuttonGroup>(
+		int(CurrentRingtone()));
+
+	const auto stop = [=] {
+		state->timer.cancel();
+		state->track = nullptr;
+		state->playing = false;
+	};
+	const auto play = [=] {
+		stop();
+		const auto path = Core::App().settings().getSoundPath(
+			u"call_incoming"_q);
+		state->track = Media::Audio::Current().createTrack();
+		state->track->fillFromFile(path);
+		if (state->track->failed()) {
+			state->track = nullptr;
+			controller->showToast(Text(
+				"Не получилось проиграть этот файл",
+				"Could not play this file"));
+			return;
+		}
+		state->track->playOnce();
+		state->playing = true;
+		state->timer.callEach(crl::time(200));
+	};
+	state->timer.setCallback([=] {
+		if (!state->track || !state->track->isActive()) {
+			stop();
+		}
+	});
+	const auto refreshOwn = [=] {
+		const auto name = OwnRingtoneName();
+		state->own = name.isEmpty()
+			? Text("Выбрать...", "Choose...")
+			: name;
+	};
+	refreshOwn();
+
+	const auto choose = [=] {
+		const auto weak = base::make_weak(container.get());
+		FileDialog::GetOpenPath(
+			container.get(),
+			Text("Выбери рингтон", "Choose a ringtone"),
+			Text("Музыка", "Audio files")
+				+ u" (*.mp3 *.wav *.ogg *.opus *.m4a *.flac);;"_q
+				+ FileDialog::AllFilesFilter(),
+			[=](const FileDialog::OpenResult &result) {
+				if (!weak || result.paths.isEmpty()) {
+					return;
+				}
+				const auto path = result.paths.front();
+				if (QFileInfo(path).size() > 10 * 1024 * 1024) {
+					controller->showToast(Text(
+						"Файл больше 10 МБ, выбери покороче",
+						"The file is over 10 MB, choose a shorter one"));
+					return;
+				}
+				const auto check = Media::Audio::Current().createTrack();
+				check->fillFromFile(path);
+				if (check->failed()) {
+					controller->showToast(Text(
+						"Это не похоже на музыку",
+						"This doesn't look like an audio file"));
+					return;
+				}
+				if (!SetOwnRingtone(path)) {
+					controller->showToast(Text(
+						"Не получилось сохранить рингтон",
+						"Could not save the ringtone"));
+					return;
+				}
+				refreshOwn();
+				group->setValue(int(Ringtone::Own));
+				play();
+			});
+	};
+
+	const auto add = [&](Ringtone value, const QString &name) {
+		container->add(
+			object_ptr<Ui::Radiobutton>(
+				container,
+				group,
+				int(value),
+				name,
+				st::settingsSendType),
+			st::settingsSendTypePadding);
+	};
+	add(Ringtone::Default, Text("Стандартный", "Default"));
+	add(Ringtone::Nano, u"nanoGram"_q);
+	add(Ringtone::Own, Text("Свой файл", "Own file"));
+	group->setChangedCallback([=](int value) {
+		if (Ringtone(value) == CurrentRingtone()) {
+			return;
+		} else if (Ringtone(value) == Ringtone::Own
+			&& OwnRingtoneName().isEmpty()) {
+			group->setValue(int(CurrentRingtone()));
+			choose();
+			return;
+		}
+		SetRingtone(Ringtone(value));
+		if (state->playing.current()) {
+			play();
+		}
+	});
+
+	Ui::AddSkip(container);
+	::Settings::AddButtonWithLabel(
+		container,
+		rpl::single(Text("Файл", "File")),
+		state->own.value(),
+		st::settingsButtonNoIcon
+	)->setClickedCallback(choose);
+	::Settings::AddButtonWithIcon(
+		container,
+		state->playing.value() | rpl::map([](bool playing) {
+			return playing
+				? Text("Остановить", "Stop")
+				: Text("Прослушать", "Listen");
+		}),
+		st::settingsButtonLightNoIcon
+	)->setClickedCallback([=] {
+		if (state->playing.current()) {
+			stop();
+		} else {
+			play();
+		}
+	});
 }
 
 void AddPrivacy(
@@ -859,6 +1003,18 @@ void SettingsSection::setupContent() {
 		"Плавные анимации идут медленнее обычных.",
 		"Corners and tails apply after a restart. "
 		"Smooth animations are slower than the default ones.")));
+
+	Ui::AddSkip(content);
+	Ui::AddSubsectionTitle(
+		content,
+		rpl::single(Text("Рингтон звонка", "Call ringtone")));
+	AddRingtones(content, controller());
+	Ui::AddSkip(content);
+	Ui::AddDividerText(content, rpl::single(Text(
+		"Играет, когда звонят тебе. Рингтон nanoGram собран из нот трека "
+		"«Последний снег». Свой файл: до 10 МБ.",
+		"Plays when someone calls you. The nanoGram ringtone is made from the "
+		"notes of the track \"Last Snow\". Own file: up to 10 MB.")));
 
 	Ui::AddSkip(content);
 	Ui::AddSubsectionTitle(
