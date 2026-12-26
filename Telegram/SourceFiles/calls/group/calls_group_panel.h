@@ -91,6 +91,9 @@ public:
 	void migrationInviteUsers(std::vector<InviteRequest> users);
 
 	void minimize();
+	void toggleScreencast(
+		std::shared_ptr<::Ui::Show> show,
+		not_null<QWidget*> parent);
 	void toggleFullScreen();
 	void toggleFullScreen(bool fullscreen);
 	void close();
@@ -104,6 +107,9 @@ public:
 	rpl::lifetime &lifetime();
 
 private:
+	std::shared_ptr<::Ui::Show> _screencastShow;
+	QPointer<QWidget> _screencastParent;
+
 	using State = GroupCall::State;
 	struct ControlsBackgroundNarrow;
 

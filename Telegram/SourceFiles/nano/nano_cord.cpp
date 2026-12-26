@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/timer.h"
 #include "calls/calls_call.h"
+#include "calls/group/calls_group_call.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -350,13 +351,8 @@ constexpr auto kPanelSkip = 8;
 // Grows over the panel while a call goes on.
 constexpr auto kVoiceHeight = 52;
 
-[[nodiscard]] Calls::Call *VoiceCall() {
-	const auto call = Core::App().calls().currentCall();
-	return (call && !call->isIncomingWaiting()) ? call : nullptr;
-}
-
 [[nodiscard]] int VoiceHeight() {
-	return VoiceCall() ? Px(kVoiceHeight) : 0;
+	return CurrentVoice() ? Px(kVoiceHeight) : 0;
 }
 
 [[nodiscard]] QRect PanelRect(int fullWidth, int height) {
@@ -418,17 +414,27 @@ public:
 		) | rpl::on_next([=](Calls::Call *call) {
 			_callLifetime.destroy();
 			if (call) {
-				_second.callEach(crl::time(500));
 				rpl::merge(
 					call->stateValue() | rpl::to_empty,
 					call->mutedValue() | rpl::to_empty
 				) | rpl::on_next([=] {
 					_refresh.callOnce(0);
 				}, _callLifetime);
-			} else {
-				_second.cancel();
 			}
-			_refresh.callOnce(0);
+			voiceChanged();
+		}, lifetime());
+		Core::App().calls().currentGroupCallValue(
+		) | rpl::on_next([=](Calls::GroupCall *call) {
+			_groupLifetime.destroy();
+			if (call) {
+				rpl::merge(
+					call->stateValue() | rpl::to_empty,
+					call->mutedValue() | rpl::to_empty
+				) | rpl::on_next([=] {
+					_refresh.callOnce(0);
+				}, _groupLifetime);
+			}
+			voiceChanged();
 		}, lifetime());
 	}
 
@@ -487,6 +493,17 @@ private:
 	base::Timer _online;
 	base::Timer _second;
 	rpl::lifetime _callLifetime;
+	rpl::lifetime _groupLifetime;
+
+	void voiceChanged() {
+		if (Core::App().calls().currentCall()
+			|| Core::App().calls().currentGroupCall()) {
+			_second.callEach(crl::time(500));
+		} else {
+			_second.cancel();
+		}
+		_refresh.callOnce(0);
+	}
 
 };
 
@@ -1014,17 +1031,15 @@ public:
 
 	// also painted by both columns
 	static void PaintVoice(QPainter &p, int left, int panelTop, int right) {
-		const auto call = VoiceCall();
-		if (!call) {
+		const auto voice = CurrentVoice();
+		if (!voice) {
 			return;
 		}
 		const auto c = CordPalette();
 		const auto &font = st::semiboldFont;
 		const auto smaller = style::font(Px(12), 0, 0);
 		const auto top = panelTop - VoiceHeight();
-		const auto established = (call->state()
-			== Calls::Call::State::Established);
-		const auto color = established ? c.online : QColor(0xf0, 0xb2, 0x32);
+		const auto color = voice->connected ? c.online : QColor(0xf0, 0xb2, 0x32);
 		const auto icon = Px(18);
 		auto y = top + (Px(kVoiceHeight) - font->height - smaller->height) / 2;
 		PaintIcon(
@@ -1038,22 +1053,14 @@ public:
 		p.drawText(
 			text,
 			y + font->ascent,
-			font->elided(
-				(established
-					? Text("Голосовая связь подключена", "Voice Connected")
-					: CallStatus(call)),
-				right - text));
+			font->elided(voice->title, right - text));
 		y += font->height;
 		p.setPen(c.muted);
 		p.setFont(smaller);
 		p.drawText(
 			left,
 			y + smaller->ascent,
-			smaller->elided(
-				(established
-					? (call->user()->name() + u" · "_q + CallStatus(call))
-					: call->user()->name()),
-				right - left));
+			smaller->elided(voice->details, right - left));
 	}
 
 private:
@@ -1562,8 +1569,8 @@ private:
 			size);
 	}
 	[[nodiscard]] static bool Muted() {
-		const auto call = Core::App().calls().currentCall();
-		return call && call->muted();
+		const auto voice = CurrentVoice();
+		return voice && voice->muted;
 	}
 	void paintPanel(QPainter &p) {
 		Servers::PaintPanelBackground(p, rect(), Px(72) - Px(kPanelSkip));
@@ -1610,7 +1617,7 @@ private:
 			sound ? Icon::Headphones : Icon::HeadphonesOff,
 			!sound);
 		paint(Panel::Settings, Icon::Gear, false);
-		if (VoiceCall()) {
+		if (CurrentVoice()) {
 			paint(Panel::HangUp, Icon::CallEnd, false);
 		}
 	}
@@ -1639,7 +1646,7 @@ private:
 				return button;
 			}
 		}
-		if (VoiceCall()) {
+		if (CurrentVoice()) {
 			for (const auto button : { Panel::HangUp, Panel::Voice }) {
 				if (panelButton(button).contains(point)) {
 					return button;
@@ -1689,16 +1696,10 @@ private:
 		}
 		switch (panelAt(e->pos())) {
 		case Panel::HangUp:
-			if (const auto call = VoiceCall()) {
-				call->hangup();
-			}
+			HangUpVoice();
 			return;
 		case Panel::Voice:
-			if (const auto call = VoiceCall()) {
-				if (!ShowCall(call)) {
-					Core::App().calls().showInfoPanel(call);
-				}
-			}
+			ShowVoice();
 			return;
 		case Panel::Settings: _controller->showSettings(); return;
 		case Panel::Sound: {
@@ -1711,8 +1712,8 @@ private:
 			update();
 		} return;
 		case Panel::Mic:
-			if (const auto call = Core::App().calls().currentCall()) {
-				ToggleCallMuted(call);
+			if (CurrentVoice()) {
+				ToggleVoiceMuted();
 				update();
 			} else {
 				_controller->showSettings(::Settings::CallsId());
@@ -1771,9 +1772,18 @@ public:
 		controller->session().changes().peerUpdates(
 			Flag::Members | Flag::Admins | Flag::About | Flag::FullInfo
 		) | rpl::on_next([=](const Data::PeerUpdate &update) {
-			if (update.peer == _peer) {
-				refresh();
+			if (update.peer != _peer) {
+				return;
 			}
+			// the members can be asked only after the full info is there
+			if (const auto channel = _peer->asMegagroup()
+				; channel
+				&& channel->canViewMembers()
+				&& !_membersRequested) {
+				_membersRequested = true;
+				requestMembers(channel);
+			}
+			refresh();
 		}, lifetime());
 	}
 
@@ -1812,10 +1822,16 @@ private:
 			return;
 		}
 		_controller->session().api().requestFullPeer(_peer);
+		_membersRequested = false;
 		if (const auto channel = _peer->asMegagroup()) {
-			_controller->session().api().chatParticipants().requestLast(channel);
-			_controller->session().api().chatParticipants().requestAdmins(channel);
+			_membersRequested = channel->canViewMembers();
+			requestMembers(channel);
 		}
+	}
+	void requestMembers(not_null<ChannelData*> channel) {
+		auto &participants = _controller->session().api().chatParticipants();
+		participants.requestLast(channel);
+		participants.requestAdmins(channel);
 	}
 
 	void addButtons() {
@@ -1946,7 +1962,10 @@ private:
 		section(Text("Не в сети", "Offline"), offline);
 		if (_items.empty()) {
 			_items.push_back({
-				.title = Text("Участники скрыты", "Members are hidden"),
+				.title = (_peer->isChannel()
+					&& !_peer->asChannel()->canViewMembers())
+					? Text("Участники скрыты", "Members are hidden")
+					: Text("Загрузка участников...", "Loading members..."),
 				.height = Px(40),
 			});
 		}
@@ -2182,6 +2201,7 @@ private:
 		}
 	}
 
+	bool _membersRequested = false;
 	const Fn<void()> _showFull;
 	PeerData *_peer = nullptr;
 	std::vector<Item> _items;

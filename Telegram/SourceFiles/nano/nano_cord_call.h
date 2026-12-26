@@ -13,9 +13,10 @@ class RpWidget;
 
 namespace Calls {
 class Call;
+class GroupCall;
 } // namespace Calls
 
-class UserData;
+class PeerData;
 
 namespace Window {
 class SessionController;
@@ -27,17 +28,28 @@ namespace Nano::Cord {
 // a card for the incoming ones and a line over the panel with the name.
 // Returns false when the usual window of the call should be shown.
 [[nodiscard]] bool TakeCall(not_null<Calls::Call*> call);
+[[nodiscard]] bool TakeCall(not_null<Calls::GroupCall*> call);
 
 // Opens the chat with the stage, false when there is no stage for the call.
 bool ShowCall(not_null<Calls::Call*> call);
+bool ShowCall(not_null<Calls::GroupCall*> call);
 
-// Has zero height while there is no call with the user.
+// Has zero height while there is no call in the chat.
 [[nodiscard]] not_null<Ui::RpWidget*> CreateCallStage(
 	not_null<QWidget*> parent,
 	not_null<Window::SessionController*> controller,
-	not_null<UserData*> user);
+	not_null<PeerData*> peer);
 
-[[nodiscard]] QString CallStatus(not_null<Calls::Call*> call);
-void ToggleCallMuted(not_null<Calls::Call*> call);
+// The line over the panel with the name.
+struct Voice {
+	QString title;
+	QString details;
+	bool connected = false;
+	bool muted = false;
+};
+[[nodiscard]] std::optional<Voice> CurrentVoice();
+void ToggleVoiceMuted();
+void HangUpVoice();
+void ShowVoice();
 
 } // namespace Nano::Cord

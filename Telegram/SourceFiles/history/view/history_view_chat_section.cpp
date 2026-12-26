@@ -500,9 +500,11 @@ ChatWidget::ChatWidget(
 
 	refreshTopBarActiveChat();
 
-	if (const auto user = _history->peer->asUser()
-		; user && (mode() == Mode::History)) {
-		_nanoStage = Nano::Cord::CreateCallStage(this, controller, user);
+	if (mode() == Mode::History || _topic) {
+		_nanoStage = Nano::Cord::CreateCallStage(
+			this,
+			controller,
+			_history->peer);
 		_nanoStage->show();
 		_nanoStage->heightValue() | rpl::skip(1) | rpl::on_next([=] {
 			if (!_nanoStageResizing) {

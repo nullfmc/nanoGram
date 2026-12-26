@@ -14,13 +14,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "base/unique_qptr.h"
 #include "calls/calls_call.h"
+#include "calls/group/calls_group_call.h"
+#include "calls/group/calls_group_common.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
+#include "data/data_channel.h"
+#include "data/data_group_call.h"
 #include "data/data_user.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "settings/sections/settings_calls.h"
 #include "ui/effects/animations.h"
+#include "ui/empty_userpic.h"
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
 #include "ui/text/format_values.h"
@@ -40,6 +45,8 @@ namespace Nano::Cord {
 namespace {
 
 using Calls::Call;
+using Calls::GroupCall;
+using Calls::MuteState;
 using State = Call::State;
 
 constexpr auto kSpeakingLevel = 0.03;
@@ -64,13 +71,13 @@ const auto kRed = QColor(0xda, 0x37, 0x3c);
 }
 
 [[nodiscard]] Window::SessionController *ControllerFor(
-		not_null<Call*> call) {
+		not_null<Main::Session*> session) {
 	if (Core::App().passcodeLocked()) {
 		return nullptr;
 	}
 	const auto window = Core::App().activePrimaryWindow();
 	const auto controller = window ? window->sessionController() : nullptr;
-	return (controller && (&controller->session() == &call->user()->session()))
+	return (controller && (&controller->session() == session))
 		? controller
 		: nullptr;
 }
@@ -111,6 +118,312 @@ void PaintPulse(QPainter &p, QRect userpic, QColor color) {
 	}
 }
 
+[[nodiscard]] QString CallStatus(not_null<Call*> call);
+void ToggleCallMuted(not_null<Call*> call);
+void ToggleGroupMuted(not_null<GroupCall*> call);
+
+struct Tile {
+	not_null<PeerData*> peer;
+	Webrtc::VideoTrack *track = nullptr;
+	QColor bg = QColor(0x20, 0x20, 0x24);
+	bool muted = false;
+	bool mirrored = false;
+	bool screen = false;
+	float64 speaking = 0.;
+};
+
+[[nodiscard]] bool Shown(Webrtc::VideoTrack *track) {
+	return track && (track->state() != Webrtc::VideoState::Inactive);
+}
+
+void PaintSpeaking(QPainter &p, QRect rect, int radius, float64 speaking) {
+	if (speaking <= 0.) {
+		return;
+	}
+	auto color = kGreen;
+	color.setAlphaF(speaking);
+	p.setPen(QPen(color, Px(3)));
+	p.setBrush(Qt::NoBrush);
+	p.drawRoundedRect(
+		QRectF(rect).adjusted(1.5, 1.5, -1.5, -1.5),
+		radius,
+		radius);
+}
+
+void PaintTile(QPainter &p, QRect rect, const Tile &tile) {
+	auto hq = PainterHighQualityEnabler(p);
+	const auto radius = Px(8);
+	auto path = QPainterPath();
+	path.addRoundedRect(rect, radius, radius);
+	p.fillPath(path, tile.bg);
+
+	const auto frame = Shown(tile.track)
+		? tile.track->frameSize()
+		: QSize();
+	auto image = QImage();
+	if (!frame.isEmpty()) {
+		const auto ratio = style::DevicePixelRatio();
+		const auto size = frame.scaled(
+			rect.size() * ratio,
+			Qt::KeepAspectRatio);
+		image = tile.track->frame({ .resize = size, .outer = size });
+		if (!image.isNull()) {
+			if (tile.mirrored) {
+				image = std::move(image).mirrored(true, false);
+			}
+			const auto to = QSizeF(size) / ratio;
+			p.save();
+			p.setClipPath(path);
+			p.fillRect(rect, Qt::black);
+			p.drawImage(
+				QRectF(
+					rect.x() + (rect.width() - to.width()) / 2.,
+					rect.y() + (rect.height() - to.height()) / 2.,
+					to.width(),
+					to.height()),
+				image,
+				QRectF(image.rect()));
+			p.restore();
+		}
+	}
+	if (image.isNull()) {
+		const auto size = std::min(Px(80), rect.height() * 42 / 100);
+		PaintUserpic(p, tile.peer, QRect(
+			rect.x() + (rect.width() - size) / 2,
+			rect.y() + (rect.height() - size) / 2,
+			size,
+			size));
+	}
+	if (tile.track) {
+		tile.track->markFrameShown();
+	}
+
+	// the name in the corner
+	const auto &font = st::semiboldFont;
+	const auto left = tile.muted
+		? Icon::MicOff
+		: tile.screen
+		? Icon::Screen
+		: std::optional<Icon>();
+	const auto icon = left ? Px(20) : 0;
+	const auto text = tile.peer->shortName();
+	const auto name = font->elided(
+		text,
+		std::max(rect.width() - Px(40) - icon, Px(20)));
+	const auto label = QRect(
+		rect.x() + Px(8),
+		rect.y() + rect.height() - Px(8 + 26),
+		font->width(name) + Px(16) + icon,
+		Px(26));
+	p.setPen(Qt::NoPen);
+	p.setBrush(QColor(0, 0, 0, 160));
+	p.drawRoundedRect(label, Px(6), Px(6));
+	if (left) {
+		PaintIcon(
+			p,
+			*left,
+			QRectF(label.x() + Px(6), label.y() + Px(5), Px(16), Px(16)),
+			Qt::white);
+	}
+	p.setPen(Qt::white);
+	p.setFont(font);
+	p.drawText(
+		label.adjusted(Px(8) + icon, 0, 0, 0),
+		int(Qt::AlignLeft | Qt::AlignVCenter),
+		name);
+	PaintSpeaking(p, rect, radius, tile.speaking);
+}
+
+// Buttons are the same for private and group calls.
+enum class Button {
+	None,
+	Camera,
+	Screen,
+	Mic,
+	More,
+	End,
+	Answer,
+	Redial,
+};
+
+struct ButtonPlace {
+	Button button = Button::None;
+	QRect rect;
+};
+
+struct ButtonsState {
+	bool muted = false;
+	bool forceMuted = false;
+	bool raisedHand = false;
+	bool camera = false;
+	bool screen = false;
+	bool incoming = false;
+};
+
+[[nodiscard]] std::vector<ButtonPlace> PlaceButtons(
+		QSize outer,
+		const std::vector<Button> &small,
+		const std::vector<Button> &large) {
+	auto result = std::vector<ButtonPlace>();
+	const auto single = Px(56);
+	const auto wide = Px(72);
+	const auto tall = Px(48);
+	const auto skip = Px(8);
+	const auto top = outer.height() - Px(16) - tall;
+	const auto total = int(small.size()) * single
+		+ int(large.size()) * (wide + skip)
+		- (small.empty() ? skip : 0);
+	auto left = (outer.width() - total) / 2;
+	for (const auto button : small) {
+		result.push_back({ button, { left, top, single, tall } });
+		left += single;
+	}
+	if (!small.empty()) {
+		left += skip;
+	}
+	for (const auto button : large) {
+		result.push_back({ button, { left, top, wide, tall } });
+		left += wide + skip;
+	}
+	return result;
+}
+
+void PaintButtons(
+		QPainter &p,
+		const std::vector<ButtonPlace> &list,
+		const ButtonsState &state,
+		Button overButton) {
+	auto hq = PainterHighQualityEnabler(p);
+	const auto radius = Px(14);
+	auto group = QRect();
+	for (const auto &[button, rect] : list) {
+		if (button == Button::Mic
+			|| button == Button::Camera
+			|| button == Button::Screen
+			|| button == Button::More) {
+			group = group.isNull() ? rect : group.united(rect);
+		}
+	}
+	if (!group.isNull()) {
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(0x22, 0x22, 0x27));
+		p.drawRoundedRect(group, radius, radius);
+	}
+	const auto light = QColor(0xe3, 0xe5, 0xe8);
+	for (const auto &[button, rect] : list) {
+		const auto over = (overButton == button);
+		const auto paint = [&](Icon icon, int mode) {
+			const auto inner = rect.marginsRemoved(
+				{ Px(4), Px(4), Px(4), Px(4) });
+			const auto bg = (mode < 0)
+				? QColor(0xda, 0x37, 0x3c, over ? 92 : 56)
+				: (mode > 0)
+				? (over ? kGreen : kGreenButton)
+				: QColor(255, 255, 255, over ? 26 : 0);
+			PaintRoundButton(
+				p,
+				inner,
+				icon,
+				bg,
+				(mode < 0) ? QColor(0xf2, 0x3f, 0x43) : light,
+				Px(10));
+		};
+		switch (button) {
+		case Button::Mic:
+			paint(
+				state.muted ? Icon::MicOff : Icon::Mic,
+				state.muted ? -1 : 0);
+			break;
+		case Button::Camera:
+			paint(
+				state.camera ? Icon::Camera : Icon::CameraOff,
+				state.camera ? 1 : 0);
+			break;
+		case Button::Screen:
+			paint(Icon::Screen, state.screen ? 1 : 0);
+			break;
+		case Button::More: paint(Icon::More, 0); break;
+		case Button::End:
+			PaintRoundButton(
+				p,
+				rect,
+				Icon::CallEnd,
+				over ? kRed.darker(118) : kRed,
+				Qt::white,
+				radius);
+			break;
+		case Button::Answer:
+		case Button::Redial:
+			PaintRoundButton(
+				p,
+				rect,
+				Icon::Call,
+				over ? kGreenButton.darker(118) : kGreenButton,
+				Qt::white,
+				radius);
+			break;
+		case Button::None: break;
+		}
+	}
+}
+
+[[nodiscard]] Button FindButton(
+		const std::vector<ButtonPlace> &list,
+		QPoint point) {
+	for (const auto &[button, rect] : list) {
+		if (rect.contains(point)) {
+			return button;
+		}
+	}
+	return Button::None;
+}
+
+[[nodiscard]] QString ButtonTooltip(Button button, const ButtonsState &state) {
+	switch (button) {
+	case Button::Mic: return state.raisedHand
+		? Text("Рука поднята, ждём разрешения", "Your hand is raised")
+		: state.forceMuted
+		? Text("Поднять руку", "Raise hand")
+		: state.muted
+		? Text("Включить микрофон", "Unmute")
+		: Text("Отключить микрофон", "Mute");
+	case Button::Camera: return state.camera
+		? Text("Выключить камеру", "Turn off camera")
+		: Text("Включить камеру", "Turn on camera");
+	case Button::Screen: return state.screen
+		? Text("Остановить показ экрана", "Stop sharing")
+		: Text("Показать экран", "Share your screen");
+	case Button::More: return Text("Ещё", "More");
+	case Button::End: return state.incoming
+		? Text("Отклонить", "Decline")
+		: Text("Отключиться", "Disconnect");
+	case Button::Answer: return Text("Ответить", "Join call");
+	case Button::Redial: return Text("Перезвонить", "Call again");
+	case Button::None: break;
+	}
+	return QString();
+}
+
+[[nodiscard]] base::unique_qptr<Ui::PopupMenu> CreateStageMenu(
+		not_null<QWidget*> parent,
+		not_null<Window::SessionController*> controller,
+		Fn<void()> showWindow) {
+	auto result = base::make_unique_q<Ui::PopupMenu>(
+		parent,
+		st::popupMenuWithIcons);
+	result->addAction(
+		Text("Открыть в отдельном окне", "Open in a separate window"),
+		std::move(showWindow),
+		&st::menuIconNewWindow);
+	result->addAction(
+		Text("Настройки звука и видео", "Voice and video settings"),
+		crl::guard(controller, [=] {
+			controller->showSettings(::Settings::CallsId());
+		}),
+		&st::menuIconSettings);
+	return result;
+}
+
 class Stage final : public Ui::RpWidget {
 public:
 	Stage(
@@ -139,21 +452,6 @@ public:
 	}
 
 private:
-	enum class Button {
-		None,
-		Camera,
-		Screen,
-		Mic,
-		More,
-		End,
-		Answer,
-		Redial,
-	};
-	struct Place {
-		Button button = Button::None;
-		QRect rect;
-	};
-
 	void setCall(Call *call) {
 		_callLifetime.destroy();
 		_call = (CordMode() && call && call->user() == _user)
@@ -227,9 +525,6 @@ private:
 			crl::time(120));
 	}
 
-	[[nodiscard]] static bool Shown(not_null<Webrtc::VideoTrack*> track) {
-		return (track->state() != Webrtc::VideoState::Inactive);
-	}
 	[[nodiscard]] bool incomingVideo() const {
 		return _call && Shown(_call->videoIncoming());
 	}
@@ -247,42 +542,28 @@ private:
 			: std::clamp(full * 38 / 100, Px(216), Px(300));
 	}
 
-	[[nodiscard]] std::vector<Place> buttons() const {
-		auto result = std::vector<Place>();
+	[[nodiscard]] std::vector<ButtonPlace> buttons() const {
 		if (!_call || Finishing(_call->state())) {
-			return result;
-		}
-		const auto single = Px(56);
-		const auto wide = Px(72);
-		const auto tall = Px(48);
-		const auto skip = Px(8);
-		const auto top = height() - Px(16) - tall;
-		if (_call->isIncomingWaiting()) {
-			auto left = (width() - 2 * wide - skip) / 2;
-			result.push_back({ Button::Answer, { left, top, wide, tall } });
-			left += wide + skip;
-			result.push_back({ Button::End, { left, top, wide, tall } });
-			return result;
+			return {};
+		} else if (_call->isIncomingWaiting()) {
+			return PlaceButtons(size(), {}, { Button::Answer, Button::End });
 		} else if (_call->state() == State::Busy) {
-			auto left = (width() - 2 * wide - skip) / 2;
-			result.push_back({ Button::Redial, { left, top, wide, tall } });
-			left += wide + skip;
-			result.push_back({ Button::End, { left, top, wide, tall } });
-			return result;
+			return PlaceButtons(size(), {}, { Button::Redial, Button::End });
 		}
-		auto left = (width() - 4 * single - skip - wide) / 2;
-		for (const auto button : {
+		return PlaceButtons(size(), {
 			Button::Mic,
 			Button::Camera,
 			Button::Screen,
 			Button::More,
-		}) {
-			result.push_back({ button, { left, top, single, tall } });
-			left += single;
-		}
-		left += skip;
-		result.push_back({ Button::End, { left, top, wide, tall } });
-		return result;
+		}, { Button::End });
+	}
+	[[nodiscard]] ButtonsState buttonsState() const {
+		return {
+			.muted = _call->muted(),
+			.camera = _call->isSharingCamera(),
+			.screen = _call->isSharingScreen(),
+			.incoming = _call->isIncomingWaiting(),
+		};
 	}
 
 	void paintEvent(QPaintEvent *e) override {
@@ -301,7 +582,7 @@ private:
 		} else {
 			paintUserpics(p, area);
 		}
-		paintButtons(p);
+		PaintButtons(p, buttons(), buttonsState(), _over);
 	}
 
 	void paintTiles(QPainter &p, QRect area) {
@@ -344,108 +625,20 @@ private:
 			first = fit(area.size(), area);
 			second = QRect();
 		}
-		paintTile(
-			p,
-			first,
-			_user,
-			_call->videoIncoming(),
-			_call->remoteAudioState() == Call::RemoteAudioState::Muted,
-			false,
-			_ring.value(_speaking ? 1. : 0.));
+		PaintTile(p, first, {
+			.peer = _user,
+			.track = _call->videoIncoming().get(),
+			.muted = (_call->remoteAudioState()
+				== Call::RemoteAudioState::Muted),
+			.speaking = _ring.value(_speaking ? 1. : 0.),
+		});
 		if (!second.isEmpty()) {
-			paintTile(
-				p,
-				second,
-				_controller->session().user(),
-				_call->videoOutgoing(),
-				_call->muted(),
-				!_call->isSharingScreen(),
-				0.);
-		}
-	}
-
-	void paintTile(
-			QPainter &p,
-			QRect rect,
-			not_null<UserData*> user,
-			not_null<Webrtc::VideoTrack*> track,
-			bool muted,
-			bool mirrored,
-			float64 speaking) {
-		auto hq = PainterHighQualityEnabler(p);
-		const auto radius = Px(8);
-		auto path = QPainterPath();
-		path.addRoundedRect(rect, radius, radius);
-		p.fillPath(path, QColor(0x20, 0x20, 0x24));
-
-		const auto frame = Shown(track) ? track->frameSize() : QSize();
-		if (!frame.isEmpty()) {
-			const auto ratio = style::DevicePixelRatio();
-			const auto size = frame.scaled(
-				rect.size() * ratio,
-				Qt::KeepAspectRatio);
-			auto image = track->frame({ .resize = size, .outer = size });
-			if (mirrored) {
-				image = std::move(image).mirrored(true, false);
-			}
-			const auto to = QSizeF(size) / ratio;
-			p.save();
-			p.setClipPath(path);
-			p.drawImage(
-				QRectF(
-					rect.x() + (rect.width() - to.width()) / 2.,
-					rect.y() + (rect.height() - to.height()) / 2.,
-					to.width(),
-					to.height()),
-				image,
-				QRectF(0, 0, size.width(), size.height()));
-			p.restore();
-		} else {
-			const auto size = std::min(Px(80), rect.height() / 2);
-			PaintUserpic(p, user, QRect(
-				rect.x() + (rect.width() - size) / 2,
-				rect.y() + (rect.height() - size) / 2,
-				size,
-				size));
-		}
-		track->markFrameShown();
-
-		// the name in the corner
-		const auto &font = st::semiboldFont;
-		const auto icon = muted ? Px(20) : 0;
-		const auto name = font->elided(
-			user->firstName.isEmpty() ? user->name() : user->firstName,
-			std::max(rect.width() - Px(40) - icon, Px(20)));
-		const auto label = QRect(
-			rect.x() + Px(8),
-			rect.y() + rect.height() - Px(8 + 26),
-			font->width(name) + Px(16) + icon,
-			Px(26));
-		p.setPen(Qt::NoPen);
-		p.setBrush(QColor(0, 0, 0, 160));
-		p.drawRoundedRect(label, Px(6), Px(6));
-		if (muted) {
-			PaintIcon(
-				p,
-				Icon::MicOff,
-				QRectF(label.x() + Px(6), label.y() + Px(5), Px(16), Px(16)),
-				Qt::white);
-		}
-		p.setPen(Qt::white);
-		p.setFont(font);
-		p.drawText(
-			label.adjusted(Px(8) + icon, 0, 0, 0),
-			int(Qt::AlignLeft | Qt::AlignVCenter),
-			name);
-		if (speaking > 0.) {
-			auto color = kGreen;
-			color.setAlphaF(speaking);
-			p.setPen(QPen(color, Px(3)));
-			p.setBrush(Qt::NoBrush);
-			p.drawRoundedRect(
-				QRectF(rect).adjusted(1.5, 1.5, -1.5, -1.5),
-				radius,
-				radius);
+			PaintTile(p, second, {
+				.peer = _controller->session().user(),
+				.track = _call->videoOutgoing().get(),
+				.muted = _call->muted(),
+				.mirrored = !_call->isSharingScreen(),
+			});
 		}
 	}
 
@@ -530,119 +723,16 @@ private:
 			Qt::white);
 	}
 
-	void paintButtons(QPainter &p) {
-		auto hq = PainterHighQualityEnabler(p);
-		const auto list = buttons();
-		const auto radius = Px(14);
-		auto group = QRect();
-		for (const auto &[button, rect] : list) {
-			if (button == Button::Mic
-				|| button == Button::Camera
-				|| button == Button::Screen
-				|| button == Button::More) {
-				group = group.isNull() ? rect : group.united(rect);
-			}
-		}
-		if (!group.isNull()) {
-			p.setPen(Qt::NoPen);
-			p.setBrush(QColor(0x22, 0x22, 0x27));
-			p.drawRoundedRect(group, radius, radius);
-		}
-		const auto light = QColor(0xe3, 0xe5, 0xe8);
-		for (const auto &[button, rect] : list) {
-			const auto over = (_over == button);
-			const auto paint = [&](Icon icon, int mode) {
-				const auto inner = rect.marginsRemoved(
-					{ Px(4), Px(4), Px(4), Px(4) });
-				const auto bg = (mode < 0)
-					? QColor(0xda, 0x37, 0x3c, over ? 92 : 56)
-					: (mode > 0)
-					? (over ? kGreen : kGreenButton)
-					: QColor(255, 255, 255, over ? 26 : 0);
-				PaintRoundButton(
-					p,
-					inner,
-					icon,
-					bg,
-					(mode < 0) ? QColor(0xf2, 0x3f, 0x43) : light,
-					Px(10));
-			};
-			switch (button) {
-			case Button::Mic:
-				paint(
-					_call->muted() ? Icon::MicOff : Icon::Mic,
-					_call->muted() ? -1 : 0);
-				break;
-			case Button::Camera:
-				paint(
-					_call->isSharingCamera() ? Icon::Camera : Icon::CameraOff,
-					_call->isSharingCamera() ? 1 : 0);
-				break;
-			case Button::Screen:
-				paint(Icon::Screen, _call->isSharingScreen() ? 1 : 0);
-				break;
-			case Button::More: paint(Icon::More, 0); break;
-			case Button::End:
-				PaintRoundButton(
-					p,
-					rect,
-					Icon::CallEnd,
-					over ? kRed.darker(118) : kRed,
-					Qt::white,
-					radius);
-				break;
-			case Button::Answer:
-			case Button::Redial:
-				PaintRoundButton(
-					p,
-					rect,
-					Icon::Call,
-					over ? kGreenButton.darker(118) : kGreenButton,
-					Qt::white,
-					radius);
-				break;
-			case Button::None: break;
-			}
-		}
-	}
-
-	[[nodiscard]] Button buttonAt(QPoint point) const {
-		for (const auto &[button, rect] : buttons()) {
-			if (rect.contains(point)) {
-				return button;
-			}
-		}
-		return Button::None;
-	}
-	[[nodiscard]] QString tooltip(Button button) const {
-		switch (button) {
-		case Button::Mic: return _call->muted()
-			? Text("Включить микрофон", "Unmute")
-			: Text("Отключить микрофон", "Mute");
-		case Button::Camera: return _call->isSharingCamera()
-			? Text("Выключить камеру", "Turn off camera")
-			: Text("Включить камеру", "Turn on camera");
-		case Button::Screen: return _call->isSharingScreen()
-			? Text("Остановить показ экрана", "Stop sharing")
-			: Text("Показать экран", "Share your screen");
-		case Button::More: return Text("Ещё", "More");
-		case Button::End: return _call->isIncomingWaiting()
-			? Text("Отклонить", "Decline")
-			: Text("Завершить", "Disconnect");
-		case Button::Answer: return Text("Ответить", "Join call");
-		case Button::Redial: return Text("Перезвонить", "Call again");
-		case Button::None: break;
-		}
-		return QString();
-	}
 	void mouseMoveEvent(QMouseEvent *e) override {
-		const auto over = buttonAt(e->pos());
+		const auto over = FindButton(buttons(), e->pos());
 		if (_over != over) {
 			_over = over;
 			setCursor((over != Button::None)
 				? style::cur_pointer
 				: style::cur_default);
-			setToolTip(_call ? tooltip(over) : QString());
+			setToolTip(_call
+				? ButtonTooltip(over, buttonsState())
+				: QString());
 			update();
 		}
 	}
@@ -656,7 +746,7 @@ private:
 			return;
 		}
 		const auto call = not_null(_call);
-		switch (buttonAt(e->pos())) {
+		switch (FindButton(buttons(), e->pos())) {
 		case Button::Mic: ToggleCallMuted(call); break;
 		case Button::Camera:
 			call->toggleCameraSharing(!call->isSharingCamera());
@@ -676,24 +766,11 @@ private:
 		update();
 	}
 	void showMenu(QPoint global) {
-		_menu = base::make_unique_q<Ui::PopupMenu>(
-			this,
-			st::popupMenuWithIcons);
-		const auto controller = _controller;
-		_menu->addAction(
-			Text("Открыть в отдельном окне", "Open in a separate window"),
-			crl::guard(this, [=] {
-				if (_call) {
-					Core::App().calls().showInfoPanel(not_null(_call));
-				}
-			}),
-			&st::menuIconNewWindow);
-		_menu->addAction(
-			Text("Настройки звука и видео", "Voice and video settings"),
-			crl::guard(this, [=] {
-				controller->showSettings(::Settings::CallsId());
-			}),
-			&st::menuIconSettings);
+		_menu = CreateStageMenu(this, _controller, crl::guard(this, [=] {
+			if (_call) {
+				Core::App().calls().showInfoPanel(not_null(_call));
+			}
+		}));
 		_menu->popup(global);
 	}
 
@@ -706,6 +783,354 @@ private:
 	Ui::Animations::Basic _pulse;
 	Ui::Animations::Simple _ring;
 	bool _speaking = false;
+	Button _over = Button::None;
+	base::unique_qptr<Ui::PopupMenu> _menu;
+
+};
+
+// A group call: a tile for everyone, videos are first.
+class GroupStage final : public Ui::RpWidget {
+public:
+	GroupStage(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		not_null<PeerData*> peer)
+	: RpWidget(parent)
+	, _controller(controller)
+	, _peer(peer)
+	, _second([=] { update(); }) {
+		setMouseTracking(true);
+		setAttribute(Qt::WA_OpaquePaintEvent);
+		Core::App().calls().currentGroupCallValue(
+		) | rpl::on_next([=](GroupCall *call) {
+			setCall(call);
+		}, lifetime());
+		GlassModeChanges() | rpl::on_next([=] {
+			setCall(Core::App().calls().currentGroupCall());
+		}, lifetime());
+		controller->session().downloaderTaskFinished(
+		) | rpl::on_next([=] {
+			update();
+		}, lifetime());
+	}
+
+private:
+	void setCall(GroupCall *call) {
+		_callLifetime.destroy();
+		_tracks.clear();
+		_real = nullptr;
+		_over = Button::None;
+		_second.cancel();
+		_call = (CordMode()
+			&& call
+			&& call->peer() == _peer
+			&& !call->conference()
+			&& !call->rtmp()
+			&& !call->scheduleDate()) ? call : nullptr;
+		if (_call) {
+			_second.callEach(crl::time(1000));
+			_call->real(
+			) | rpl::on_next([=](not_null<Data::GroupCall*> real) {
+				_real = real;
+				_realLifetime.destroy();
+				real->participantUpdated() | rpl::on_next([=] {
+					refresh();
+				}, _realLifetime);
+				real->participantsReloaded() | rpl::on_next([=] {
+					refresh();
+				}, _realLifetime);
+				real->participantSpeaking() | rpl::on_next([=] {
+					update();
+				}, _realLifetime);
+				if (real->participants().empty()) {
+					real->requestParticipants();
+				}
+				refresh();
+			}, _callLifetime);
+			_callLifetime.add([=] {
+				_realLifetime.destroy();
+				_real = nullptr;
+			});
+			rpl::merge(
+				_call->stateValue() | rpl::to_empty,
+				_call->mutedValue() | rpl::to_empty,
+				_call->isSharingCameraValue() | rpl::to_empty,
+				_call->isSharingScreenValue() | rpl::to_empty
+			) | rpl::on_next([=] {
+				update();
+			}, _callLifetime);
+			_call->videoStreamActiveUpdates() | rpl::on_next([=] {
+				_tracks.clear();
+				crl::on_main(this, [=] { refresh(); });
+			}, _callLifetime);
+		}
+		refresh();
+	}
+	void refresh() {
+		_tracks.clear();
+		if (_call) {
+			for (const auto &[endpoint, track] : _call->activeVideoTracks()) {
+				const auto raw = GroupCall::TrackPointer(track);
+				raw->renderNextFrame() | rpl::on_next([=] {
+					if (isHidden() || !height()) {
+						raw->markFrameShown();
+					} else {
+						update();
+					}
+				}, _tracks[endpoint]);
+				raw->stateValue() | rpl::skip(1) | rpl::on_next([=] {
+					update();
+				}, _tracks[endpoint]);
+				_call->requestVideoQuality(
+					endpoint,
+					(endpoint.type == Calls::VideoEndpointType::Screen
+						|| _call->activeVideoTracks().size() < 3)
+						? Calls::Group::VideoQuality::Full
+						: Calls::Group::VideoQuality::Medium);
+			}
+		}
+		if (width() > 0) {
+			resizeToWidth(width());
+		}
+		update();
+	}
+
+	int resizeGetHeight(int newWidth) override {
+		if (!_call) {
+			return 0;
+		}
+		const auto full = parentWidget() ? parentWidget()->height() : 0;
+		return _call->activeVideoTracks().empty()
+			? std::clamp(full * 42 / 100, Px(216), Px(420))
+			: std::clamp(full * 60 / 100, Px(240), Px(900));
+	}
+
+	[[nodiscard]] static QColor TileColor(not_null<PeerData*> peer) {
+		const auto base = Ui::EmptyUserpic::UserpicColor(
+			peer->colorIndex()).color2->c;
+		return QColor::fromHsvF(
+			std::max(base.hsvHueF(), 0.f),
+			base.hsvSaturationF() * 0.55f,
+			0.36f);
+	}
+	[[nodiscard]] std::vector<Tile> tiles() const {
+		auto result = std::vector<Tile>();
+		const auto self = _call->joinAs();
+		const auto selfMuted = (_call->muted() != MuteState::Active)
+			&& (_call->muted() != MuteState::PushToTalk);
+		auto videos = base::flat_set<not_null<PeerData*>>();
+		const auto muted = [&](not_null<PeerData*> peer) {
+			if (peer == self) {
+				return selfMuted;
+			} else if (_real) {
+				if (const auto entry = _real->participantByPeer(peer)) {
+					return entry->muted;
+				}
+			}
+			return false;
+		};
+		const auto speaking = [&](not_null<PeerData*> peer) {
+			const auto entry = _real
+				? _real->participantByPeer(peer)
+				: nullptr;
+			return (entry && entry->speaking && !muted(peer)) ? 1. : 0.;
+		};
+		for (const auto &[endpoint, track] : _call->activeVideoTracks()) {
+			const auto peer = GroupCall::TrackPeer(track);
+			const auto screen = (endpoint.type
+				== Calls::VideoEndpointType::Screen);
+			result.push_back({
+				.peer = peer,
+				.track = GroupCall::TrackPointer(track).get(),
+				.bg = TileColor(peer),
+				.muted = !screen && muted(peer),
+				.mirrored = !screen && (peer == self),
+				.screen = screen,
+				.speaking = screen ? 0. : speaking(peer),
+			});
+			if (!screen) {
+				videos.emplace(peer);
+			}
+		}
+		const auto add = [&](not_null<PeerData*> peer) {
+			if (!videos.contains(peer)) {
+				result.push_back({
+					.peer = peer,
+					.bg = TileColor(peer),
+					.muted = muted(peer),
+					.speaking = speaking(peer),
+				});
+			}
+		};
+		add(self);
+		if (_real) {
+			for (const auto &participant : _real->participants()) {
+				if (participant.peer != self) {
+					add(participant.peer);
+				}
+			}
+		}
+		return result;
+	}
+
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		p.fillRect(e->rect(), QColor(0, 0, 0));
+		if (!_call) {
+			return;
+		}
+		const auto area = QRect(
+			Px(16),
+			Px(16),
+			width() - Px(32),
+			height() - Px(16 + 48 + 16 + 16));
+		if (area.width() > Px(80) && area.height() > Px(40)) {
+			paintGrid(p, area);
+		}
+		PaintButtons(p, buttons(), buttonsState(), _over);
+	}
+	void paintGrid(QPainter &p, QRect area) {
+		constexpr auto kMaxTiles = 16;
+		const auto list = tiles();
+		const auto total = std::max(
+			int(list.size()),
+			_real ? _real->fullCount() : 0);
+		const auto skip = Px(8);
+
+		// the count of columns that gives the biggest tiles
+		const auto count = std::min(int(list.size()), kMaxTiles);
+		auto columns = 1;
+		auto best = QSize();
+		for (auto i = 1; i <= count; ++i) {
+			const auto rows = (count + i - 1) / i;
+			const auto cell = QSize(
+				(area.width() - (i - 1) * skip) / i,
+				(area.height() - (rows - 1) * skip) / rows);
+			if (cell.width() <= 0 || cell.height() <= 0) {
+				continue;
+			}
+			const auto size = QSize(16, 9).scaled(cell, Qt::KeepAspectRatio);
+			if (size.width() > best.width()) {
+				best = size;
+				columns = i;
+			}
+		}
+		if (best.isEmpty()) {
+			return;
+		}
+		const auto rows = (count + columns - 1) / columns;
+		auto top = area.y()
+			+ (area.height() - rows * best.height() - (rows - 1) * skip) / 2;
+		for (auto row = 0; row != rows; ++row) {
+			const auto from = row * columns;
+			const auto now = std::min(columns, count - from);
+			auto left = area.x()
+				+ (area.width() - now * best.width() - (now - 1) * skip) / 2;
+			for (auto i = from; i != from + now; ++i) {
+				const auto rect = QRect(QPoint(left, top), best);
+				const auto rest = total - i;
+				if (i + 1 == kMaxTiles && rest > 1) {
+					paintRest(p, rect, rest);
+				} else {
+					PaintTile(p, rect, list[i]);
+				}
+				left += best.width() + skip;
+			}
+			top += best.height() + skip;
+		}
+		for (auto i = count; i < int(list.size()); ++i) {
+			if (list[i].track) {
+				list[i].track->markFrameShown();
+			}
+		}
+	}
+	void paintRest(QPainter &p, QRect rect, int count) {
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(0x2b, 0x2b, 0x31));
+		p.drawRoundedRect(rect, Px(8), Px(8));
+		p.setPen(Qt::white);
+		p.setFont(st::semiboldFont);
+		p.drawText(rect, int(Qt::AlignCenter), '+' + QString::number(count));
+	}
+
+	[[nodiscard]] std::vector<ButtonPlace> buttons() const {
+		return PlaceButtons(size(), {
+			Button::Mic,
+			Button::Camera,
+			Button::Screen,
+			Button::More,
+		}, { Button::End });
+	}
+	[[nodiscard]] ButtonsState buttonsState() const {
+		const auto muted = _call->muted();
+		return {
+			.muted = (muted != MuteState::Active)
+				&& (muted != MuteState::PushToTalk),
+			.forceMuted = (muted == MuteState::ForceMuted),
+			.raisedHand = (muted == MuteState::RaisedHand),
+			.camera = _call->isSharingCamera(),
+			.screen = _call->isSharingScreen(),
+		};
+	}
+
+	void mouseMoveEvent(QMouseEvent *e) override {
+		if (!_call) {
+			return;
+		}
+		const auto over = FindButton(buttons(), e->pos());
+		if (_over != over) {
+			_over = over;
+			setCursor((over != Button::None)
+				? style::cur_pointer
+				: style::cur_default);
+			setToolTip(ButtonTooltip(over, buttonsState()));
+			update();
+		}
+	}
+	void leaveEventHook(QEvent *e) override {
+		_over = Button::None;
+		update();
+		return RpWidget::leaveEventHook(e);
+	}
+	void mousePressEvent(QMouseEvent *e) override {
+		if (e->button() != Qt::LeftButton || !_call) {
+			return;
+		}
+		const auto call = not_null(_call);
+		switch (FindButton(buttons(), e->pos())) {
+		case Button::Mic: ToggleGroupMuted(call); break;
+		case Button::Camera:
+			call->toggleVideo(!call->isSharingCamera());
+			break;
+		case Button::Screen:
+			Core::App().calls().toggleCallScreencast(
+				call,
+				_controller->uiShow(),
+				window());
+			break;
+		case Button::More:
+			_menu = CreateStageMenu(this, _controller, crl::guard(this, [=] {
+				if (_call) {
+					Core::App().calls().showInfoPanel(not_null(_call));
+				}
+			}));
+			_menu->popup(e->globalPos());
+			break;
+		case Button::End: call->hangup(); return;
+		default: break;
+		}
+		update();
+	}
+
+	const not_null<Window::SessionController*> _controller;
+	const not_null<PeerData*> _peer;
+	GroupCall *_call = nullptr;
+	Data::GroupCall *_real = nullptr;
+	base::flat_map<Calls::VideoEndpoint, rpl::lifetime> _tracks;
+	rpl::lifetime _realLifetime;
+	rpl::lifetime _callLifetime;
+	base::Timer _second;
 	Button _over = Button::None;
 	base::unique_qptr<Ui::PopupMenu> _menu;
 
@@ -954,55 +1379,20 @@ void SubscribeToSounds(not_null<Call*> call) {
 	subscribe(call->videoIncoming(), [] { return false; });
 }
 
-} // namespace
-
-bool TakeCall(not_null<Call*> call) {
-	if (!CordMode() || call->conferenceInvite()) {
-		return false;
-	}
-	const auto controller = ControllerFor(call);
-	if (!controller) {
-		return false;
-	}
-	if (call->type() == Call::Type::Incoming) {
-		ShowIncoming(controller, call);
-	} else {
-		const auto user = call->user();
-		crl::on_main(controller, [=] {
-			if (controller->activeChatCurrent().peer() != user) {
-				controller->showPeerHistory(user);
-			}
-		});
-	}
-	SubscribeToSounds(call);
-
-	// the call must stay reachable without the stage
-	rpl::merge(
-		GlassModeChanges() | rpl::filter([] {
-			return !CordMode();
-		}) | rpl::to_empty,
-		Core::App().passcodeLockChanges() | rpl::filter(
-			rpl::mappers::_1
-		) | rpl::to_empty
-	) | rpl::on_next([=] {
-		Core::App().calls().showInfoPanel(call);
+void SubscribeToSounds(not_null<GroupCall*> call) {
+	const auto play = [=](const QString &name) {
+		if (CordMode()) {
+			Core::App().calls().playCordSound(name);
+		}
+	};
+	call->videoStreamActiveUpdates(
+	) | rpl::on_next([=](const Calls::VideoStateToggle &update) {
+		const auto screen = (update.endpoint.type
+			== Calls::VideoEndpointType::Screen);
+		play(screen
+			? (update.value ? u"stream_on"_q : u"stream_off"_q)
+			: (update.value ? u"camera_on"_q : u"camera_off"_q));
 	}, call->lifetime());
-	return true;
-}
-
-bool ShowCall(not_null<Call*> call) {
-	if (!CordMode() || call->conferenceInvite()) {
-		return false;
-	}
-	const auto controller = ControllerFor(call);
-	if (!controller) {
-		return false;
-	}
-	controller->window().activate();
-	if (controller->activeChatCurrent().peer() != call->user()) {
-		controller->showPeerHistory(call->user());
-	}
-	return true;
 }
 
 QString CallStatus(not_null<Call*> call) {
@@ -1034,11 +1424,190 @@ void ToggleCallMuted(not_null<Call*> call) {
 		: u"unmute"_q);
 }
 
+void ToggleGroupMuted(not_null<GroupCall*> call) {
+	const auto was = call->muted();
+	if (was == MuteState::RaisedHand) {
+		return;
+	}
+	call->setMutedAndUpdate((was == MuteState::ForceMuted)
+		? MuteState::RaisedHand
+		: (was == MuteState::Muted)
+		? MuteState::Active
+		: MuteState::Muted);
+	if (was != MuteState::ForceMuted) {
+		Core::App().calls().playCordSound((was == MuteState::Muted)
+			? u"unmute"_q
+			: u"mute"_q);
+	}
+}
+
+[[nodiscard]] bool Suits(not_null<GroupCall*> call) {
+	return CordMode()
+		&& !call->conference()
+		&& !call->rtmp()
+		&& !call->scheduleDate();
+}
+
+template <typename CallType>
+void KeepReachable(not_null<CallType*> call) {
+	// the call must stay reachable without the stage
+	rpl::merge(
+		GlassModeChanges() | rpl::filter([] {
+			return !CordMode();
+		}) | rpl::to_empty,
+		Core::App().passcodeLockChanges() | rpl::filter([](bool locked) {
+			return locked;
+		}) | rpl::to_empty
+	) | rpl::on_next([=] {
+		Core::App().calls().showInfoPanel(call);
+	}, call->lifetime());
+}
+
+} // namespace
+
+bool TakeCall(not_null<Call*> call) {
+	if (!CordMode() || call->conferenceInvite()) {
+		return false;
+	}
+	const auto controller = ControllerFor(&call->user()->session());
+	if (!controller) {
+		return false;
+	}
+	if (call->type() == Call::Type::Incoming) {
+		ShowIncoming(controller, call);
+	} else {
+		const auto user = call->user();
+		crl::on_main(controller, [=] {
+			if (controller->activeChatCurrent().peer() != user) {
+				controller->showPeerHistory(user);
+			}
+		});
+	}
+	SubscribeToSounds(call);
+
+	KeepReachable(call);
+	return true;
+}
+
+bool ShowCall(not_null<Call*> call) {
+	if (!CordMode() || call->conferenceInvite()) {
+		return false;
+	}
+	const auto controller = ControllerFor(&call->user()->session());
+	if (!controller) {
+		return false;
+	}
+	controller->window().activate();
+	if (controller->activeChatCurrent().peer() != call->user()) {
+		controller->showPeerHistory(call->user());
+	}
+	return true;
+}
+
+bool TakeCall(not_null<GroupCall*> call) {
+	const auto controller = Suits(call)
+		? ControllerFor(&call->peer()->session())
+		: nullptr;
+	if (!controller) {
+		return false;
+	}
+	const auto peer = call->peer();
+	crl::on_main(controller, [=] {
+		if (controller->activeChatCurrent().peer() != peer) {
+			controller->showPeerHistory(peer);
+		}
+	});
+	SubscribeToSounds(call);
+	KeepReachable(call);
+	return true;
+}
+
+bool ShowCall(not_null<GroupCall*> call) {
+	const auto controller = Suits(call)
+		? ControllerFor(&call->peer()->session())
+		: nullptr;
+	if (!controller) {
+		return false;
+	}
+	controller->window().activate();
+	if (controller->activeChatCurrent().peer() != call->peer()) {
+		controller->showPeerHistory(call->peer());
+	}
+	return true;
+}
+
+std::optional<Voice> CurrentVoice() {
+	auto &calls = Core::App().calls();
+	const auto connected = Text(
+		"Голосовая связь подключена",
+		"Voice Connected");
+	if (const auto call = calls.currentCall()) {
+		if (call->isIncomingWaiting()) {
+			return {};
+		}
+		const auto established = (call->state() == State::Established);
+		return Voice{
+			.title = established ? connected : CallStatus(call),
+			.details = established
+				? (call->user()->name() + u" · "_q + CallStatus(call))
+				: call->user()->name(),
+			.connected = established,
+			.muted = call->muted(),
+		};
+	} else if (const auto call = calls.currentGroupCall()) {
+		const auto joined = (call->state() == GroupCall::State::Joined);
+		return Voice{
+			.title = joined
+				? connected
+				: Text("Соединение...", "Connecting..."),
+			.details = call->peer()->name(),
+			.connected = joined,
+			.muted = (call->muted() != MuteState::Active)
+				&& (call->muted() != MuteState::PushToTalk),
+		};
+	}
+	return {};
+}
+
+void ToggleVoiceMuted() {
+	auto &calls = Core::App().calls();
+	if (const auto call = calls.currentCall()) {
+		ToggleCallMuted(call);
+	} else if (const auto call = calls.currentGroupCall()) {
+		ToggleGroupMuted(call);
+	}
+}
+
+void HangUpVoice() {
+	auto &calls = Core::App().calls();
+	if (const auto call = calls.currentCall()) {
+		call->hangup();
+	} else if (const auto call = calls.currentGroupCall()) {
+		call->hangup();
+	}
+}
+
+void ShowVoice() {
+	auto &calls = Core::App().calls();
+	if (const auto call = calls.currentCall()) {
+		if (!ShowCall(call)) {
+			calls.showInfoPanel(call);
+		}
+	} else if (const auto call = calls.currentGroupCall()) {
+		if (!ShowCall(call)) {
+			calls.showInfoPanel(call);
+		}
+	}
+}
+
 not_null<Ui::RpWidget*> CreateCallStage(
 		not_null<QWidget*> parent,
 		not_null<Window::SessionController*> controller,
-		not_null<UserData*> user) {
-	return Ui::CreateChild<Stage>(parent.get(), controller, user);
+		not_null<PeerData*> peer) {
+	if (const auto user = peer->asUser()) {
+		return Ui::CreateChild<Stage>(parent.get(), controller, user);
+	}
+	return Ui::CreateChild<GroupStage>(parent.get(), controller, peer);
 }
 
 } // namespace Nano::Cord

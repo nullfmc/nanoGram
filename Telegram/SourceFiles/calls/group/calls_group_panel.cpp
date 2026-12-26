@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/group/calls_group_panel.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_cord_call.h"
+
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_group_invite_controller.h"
 #include "calls/group/calls_group_members.h"
@@ -261,7 +264,9 @@ Panel::Panel(not_null<GroupCall*> call, ConferencePanelMigration info)
 	initWidget();
 	initControls();
 	initLayout(info);
-	showAndActivate();
+	if (info.window || !Nano::Cord::TakeCall(call)) {
+		showAndActivate();
+	}
 }
 
 Panel::~Panel() {
@@ -336,6 +341,9 @@ void Panel::subscribeToPeerChanges() {
 }
 
 QWidget *Panel::chooseSourceParent() {
+	if (_screencastParent) {
+		return _screencastParent.data();
+	}
 	return window().get();
 }
 
@@ -1667,21 +1675,39 @@ void Panel::screenSharingPrivacyRequest() {
 	}
 }
 
+void Panel::toggleScreencast(
+		std::shared_ptr<::Ui::Show> show,
+		not_null<QWidget*> parent) {
+	if (_call->isSharingScreen()) {
+		_call->toggleScreenSharing(std::nullopt);
+		return;
+	}
+	_screencastShow = std::move(show);
+	_screencastParent = parent.get();
+	chooseShareScreenSource();
+	_screencastShow = nullptr;
+}
+
 void Panel::chooseShareScreenSource() {
 	if (_call->emitShareScreenError()) {
 		return;
 	}
+	const auto show = _screencastShow
+		? _screencastShow
+		: std::shared_ptr<::Ui::Show>(uiShow());
 	const auto choose = [=] {
 		const auto env = &Core::App().mediaDevices();
 		if (!env->desktopCaptureAllowed()) {
-			screenSharingPrivacyRequest();
+			if (auto box = ScreenSharingPrivacyRequestBox()) {
+				show->showBox(std::move(box));
+			}
 		} else if (const auto source = env->uniqueDesktopCaptureSource()) {
 			if (_call->isSharingScreen()) {
 				_call->toggleScreenSharing(std::nullopt);
 			} else if (chooseSourceWithAudioSupported()) {
 				const auto sourceId = *source;
 				ShowUniqueCaptureOptions(
-					uiShow(),
+					show,
 					crl::guard(this, [=](bool audio) {
 						chooseSourceAccepted(sourceId, audio);
 					}));
@@ -1721,7 +1747,7 @@ void Panel::chooseShareScreenSource() {
 		.confirmText = tr::lng_continue(),
 	});
 	*shared = box.data();
-	uiShow()->showBox(std::move(box));
+	show->showBox(std::move(box));
 }
 
 void Panel::chooseJoinAs() {
@@ -1959,7 +1985,9 @@ void Panel::initGeometry(ConferencePanelMigration info) {
 		window()->setGeometry(rect.translated(center - rect.center()));
 	}
 	window()->setMinimumSize({ minWidth, minHeight });
-	window()->show();
+	if (!Nano::CordMode()) {
+		window()->show(); // nanoCord decides after everything is ready
+	}
 }
 
 QRect Panel::computeTitleRect() const {

@@ -112,6 +112,10 @@ public:
 		not_null<Call*> call,
 		std::shared_ptr<Ui::Show> show,
 		not_null<QWidget*> parent);
+	void toggleCallScreencast(
+		not_null<GroupCall*> call,
+		std::shared_ptr<Ui::Show> show,
+		not_null<QWidget*> parent);
 	void playCordSound(const QString &name); // resources/sounds/cord_*.opus
 	[[nodiscard]] Call *currentCall() const;
 	[[nodiscard]] rpl::producer<Call*> currentCallValue() const;

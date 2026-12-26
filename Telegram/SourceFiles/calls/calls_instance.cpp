@@ -646,6 +646,15 @@ void Instance::toggleCallScreencast(
 	}
 }
 
+void Instance::toggleCallScreencast(
+		not_null<GroupCall*> call,
+		std::shared_ptr<Ui::Show> show,
+		not_null<QWidget*> parent) {
+	if (_currentGroupCall.get() == call) {
+		_currentGroupCallPanel->toggleScreencast(std::move(show), parent);
+	}
+}
+
 void Instance::playCordSound(const QString &name) {
 	playSoundOnce(u"cord_"_q + name);
 }
@@ -932,7 +941,10 @@ bool Instance::activateCurrentCall(const QString &joinHash) {
 		if (!joinHash.isEmpty()) {
 			_currentGroupCall->rejoinWithHash(joinHash);
 		}
-		_currentGroupCallPanel->showAndActivate();
+		if (_currentGroupCallPanel->isVisible()
+			|| !Nano::Cord::ShowCall(_currentGroupCall.get())) {
+			_currentGroupCallPanel->showAndActivate();
+		}
 		return true;
 	}
 	return false;

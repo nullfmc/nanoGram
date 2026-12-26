@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "nano/nano_glass.h"
 #include "nano/nano_cord.h"
 #include "info/info_controller.h"
+#include "info/info_section_widget.h"
 #include "info/info_wrap_widget.h"
 
 #include "api/api_updates.h"
@@ -1080,21 +1081,32 @@ void MainWidget::setCurrentCall(Calls::Call *call) {
 
 // nanoGram: in nanoCord the call is in its chat and over the name on the left.
 bool MainWidget::nanoCallNeedsBar() const {
-	return !Nano::CordMode()
-		|| (isOneColumn()
-			&& (!_currentCall
-				|| (_controller->activeChatCurrent().peer()
-					!= _currentCall->user())));
+	if (!Nano::CordMode()) {
+		return true;
+	} else if (const auto group = _currentGroupCall.get()) {
+		if (group->conference() || group->rtmp() || group->scheduleDate()) {
+			return true;
+		}
+	}
+	const auto peer = _currentCall
+		? _currentCall->user().get()
+		: _currentGroupCall
+		? _currentGroupCall->peer().get()
+		: nullptr;
+	return isOneColumn()
+		&& (_controller->activeChatCurrent().peer() != peer);
 }
 
 void MainWidget::refreshNanoCall() {
-	if (!_currentCall
-		|| (_currentCall->state() != Calls::Call::State::Established)) {
+	const auto call = _currentCall.get();
+	const auto group = _currentGroupCall.get();
+	if (!group
+		&& (!call || call->state() != Calls::Call::State::Established)) {
 		return;
 	} else if (!nanoCallNeedsBar()) {
 		destroyCallTopBar();
 	} else if (!_callTopBar) {
-		createCallTopBar(_currentCall.get(), nullptr);
+		createCallTopBar(call, group);
 	}
 }
 
@@ -1114,6 +1126,8 @@ void MainWidget::setCurrentGroupCall(Calls::GroupCall *call) {
 				&& state != State::Joining
 				&& state != State::Joined
 				&& state != State::Connecting) {
+				destroyCallTopBar();
+			} else if (!nanoCallNeedsBar()) {
 				destroyCallTopBar();
 			} else if (!_callTopBar) {
 				createCallTopBar(nullptr, call);
@@ -1161,7 +1175,7 @@ void MainWidget::destroyCallTopBar() {
 void MainWidget::callTopBarHeightUpdated(int callTopBarHeight) {
 	if (!callTopBarHeight
 		&& ((!_currentCall && !_currentGroupCall)
-			|| (_currentCall && !nanoCallNeedsBar()))) {
+			|| !nanoCallNeedsBar())) {
 		_callTopBar.destroyDelayed();
 	}
 	if (callTopBarHeight != _callTopBarHeight) {
@@ -2173,6 +2187,9 @@ void MainWidget::showNewSection(
 			orderWidgets();
 		}
 		updateControlsGeometry();
+
+		// the section is shown and raised only after that
+		crl::on_main(this, [=] { refreshNanoInfo(); });
 	} else {
 		_mainSection = std::move(newMainSection);
 		_history->finishAnimating();
@@ -2938,7 +2955,9 @@ void MainWidget::refreshNanoCard() {
 
 // nanoGram: the third column of nanoCord, the usual profile stays below.
 void MainWidget::refreshNanoInfo() {
-	const auto wrap = dynamic_cast<Info::WrapWidget*>(_thirdSection.data());
+	const auto side = dynamic_cast<Info::SectionWidget*>(
+		_thirdSection.data());
+	const auto wrap = side ? side->wrapWidget().get() : nullptr;
 	const auto profile = Nano::CordMode()
 		&& wrap
 		&& isThreeColumn()

@@ -35,6 +35,10 @@ public:
 		Wrap wrap,
 		not_null<MoveMemento*> memento);
 
+	[[nodiscard]] not_null<WrapWidget*> wrapWidget() const {
+		return _content.data();
+	}
+
 	Dialogs::RowDescriptor activeChat() const override;
 
 	bool hasTopBarShadow() const override;
