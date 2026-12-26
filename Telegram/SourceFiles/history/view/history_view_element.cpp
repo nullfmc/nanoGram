@@ -787,6 +787,24 @@ void UnreadBar::paint(
 		p.translate(-previousTranslation, 0);
 	}
 	const auto st = context.st;
+	if (Nano::CordMode()) {
+		const auto color = Nano::CordPalette().danger;
+		const auto &font = st::semiboldFont;
+		const auto side = st::msgMargin.left();
+		const auto middle = y + marginTop() + (height() - marginTop()) / 2;
+		const auto left = w - side - width;
+		p.fillRect(side, middle, left - 2 * side, st::lineWidth, color);
+		p.setFont(font);
+		p.setPen(color);
+		p.drawText(
+			left - side / 2,
+			middle - font->height / 2 + font->ascent,
+			text);
+		if (previousTranslation != 0) {
+			p.translate(previousTranslation, 0);
+		}
+		return;
+	}
 	const auto bottom = y + height();
 	y += marginTop();
 	p.fillRect(
@@ -845,6 +863,32 @@ void DateBadge::paint(
 		int y,
 		int w,
 		bool chatWide) const {
+	if (Nano::CordMode()) {
+		// a thin line through the whole chat with the date in the middle
+		const auto &font = st::msgServiceFont;
+		const auto side = st::msgMargin.left();
+		const auto middle = y + height() / 2;
+		const auto gap = style::ConvertScale(8);
+		const auto left = (w - width) / 2;
+		const auto line = QColor(0x97, 0x97, 0x9f, 60);
+		p.fillRect(side, middle, left - gap - side, st::lineWidth, line);
+		p.fillRect(
+			left + width + gap,
+			middle,
+			w - side - left - width - gap,
+			st::lineWidth,
+			line);
+		p.fillRect(
+			left - gap / 2,
+			middle - font->height / 2,
+			width + gap,
+			font->height,
+			st::windowBg);
+		p.setFont(font);
+		p.setPen(Nano::CordPalette().muted);
+		p.drawText(left, middle - font->height / 2 + font->ascent, text);
+		return;
+	}
 	ServiceMessagePainter::PaintDate(p, st, text, width, y, w, chatWide);
 }
 

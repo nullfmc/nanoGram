@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "data/data_media_types.h"
 #include "data/data_session.h"
+#include "nano/nano_appearance.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 
@@ -66,8 +67,13 @@ rpl::producer<bool> Adaptive::chatWideValue() const {
 	return rpl::combine(
 		_chatLayout.value(
 		) | rpl::map(rpl::mappers::_1 == Adaptive::ChatLayout::Wide),
-		Core::App().settings().adaptiveForWideValue()
-	) | rpl::map(rpl::mappers::_1 && rpl::mappers::_2);
+		Core::App().settings().adaptiveForWideValue(),
+		rpl::single(rpl::empty) | rpl::then(
+			Nano::GlassModeChanges() | rpl::to_empty
+		) | rpl::map([] { return Nano::CordMode(); })
+	) | rpl::map([](bool wide, bool allowed, bool cord) {
+		return cord || (wide && allowed);
+	});
 }
 
 } // namespace Window

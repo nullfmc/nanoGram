@@ -1173,13 +1173,36 @@ void PaintLoading(
 	p.restore();
 }
 
+// Three dots jump one after another, each one flattens on landing.
+void PaintCordLoader(QPainter &p, QPointF center, crl::time now) {
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.setBrush(CordPalette().accent);
+	const auto radius = Scaled(9);
+	for (auto i = 0; i != 3; ++i) {
+		const auto phase = std::fmod((now + 900 - i * 130) / 900., 1.);
+		const auto jump = (phase < 0.5) ? std::sin(phase * 2 * M_PI) : 0.;
+		const auto flat = (phase >= 0.5 && phase < 0.68)
+			? std::sin((phase - 0.5) / 0.18 * M_PI) * 0.22
+			: 0.;
+		p.drawEllipse(
+			QPointF(
+				center.x() + (i - 1) * radius * 3.1,
+				center.y() - jump * radius * 2.4 + flat * radius),
+			radius * (1. + flat),
+			radius * (1. - flat));
+	}
+}
+
 void SwitchDesign(
 		not_null<Window::SessionController*> controller,
-		bool glass) {
+		Design design) {
 	static auto busy = false;
-	if (busy || GlassMode() == glass) {
+	if (busy || CurrentDesign() == design) {
 		return;
 	}
+	const auto glass = (design == Design::Glass);
+	const auto cord = (design == Design::Cord);
 	busy = true;
 
 	const auto window = controller->widget();
@@ -1229,6 +1252,13 @@ void SwitchDesign(
 		auto veil = st::windowBg->c;
 		veil.setAlphaF(0.28);
 		p.fillRect(overlay->rect(), veil);
+		if (cord) {
+			PaintCordLoader(
+				p,
+				QRectF(overlay->rect()).center(),
+				now - state->started);
+			return;
+		}
 		PaintSpinner(
 			p,
 			QRectF(overlay->rect()).center(),
@@ -1246,7 +1276,7 @@ void SwitchDesign(
 		const auto passed = now - state->started;
 		if (!state->changed && passed > kIn + 60) {
 			state->changed = true;
-			SetGlassMode(glass);
+			SetDesign(design);
 			overlay->raise();
 		}
 		if (state->changed && !state->leaving && passed > kHold) {

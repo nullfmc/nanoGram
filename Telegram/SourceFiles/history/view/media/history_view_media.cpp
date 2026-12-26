@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_media.h"
+#include "nano/nano_appearance.h"
 #include "ui/basic_click_handlers.h"
 
 #include "boxes/send_credits_box.h" // CreditsEmoji.
@@ -627,6 +628,19 @@ TextState Media::getStateGrouped(
 }
 
 Ui::BubbleRounding Media::adjustedBubbleRounding(RectParts square) const {
+	if (Nano::CordMode()) {
+		// there is no bubble around, all the corners are the same
+		using Corner = Ui::BubbleCornerRounding;
+		const auto corner = [&](RectPart part) {
+			return (square & part) ? Corner::None : Corner::Small;
+		};
+		auto rounding = Ui::BubbleRounding();
+		rounding.topLeft = corner(RectPart::TopLeft);
+		rounding.topRight = corner(RectPart::TopRight);
+		rounding.bottomLeft = corner(RectPart::BottomLeft);
+		rounding.bottomRight = corner(RectPart::BottomRight);
+		return rounding;
+	}
 	auto result = bubbleRounding();
 	using Corner = Ui::BubbleCornerRounding;
 	const auto adjust = [&](bool round, Corner already, RectPart corner) {

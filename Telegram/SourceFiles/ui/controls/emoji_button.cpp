@@ -24,7 +24,9 @@ EmojiButton::EmojiButton(QWidget *parent, const style::EmojiButton &st)
 void EmojiButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
-	p.fillRect(e->rect(), _st.bg);
+	if (_st.bg->c != st::historyComposePillBg->c) {
+		p.fillRect(e->rect(), _st.bg);
+	} // nanoGram: the rounded message field is painted behind the button
 	const auto &st = _st.inner;
 	paintRipple(p, st.rippleAreaPosition.x(), st.rippleAreaPosition.y(), _rippleOverride ? &(*_rippleOverride)->c : nullptr);
 

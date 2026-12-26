@@ -5884,13 +5884,16 @@ void ComposeControls::paintNanoPill(QPainter &p) {
 	const auto left = std::min(attach.x(), field.x()) + skip;
 	const auto right = std::max(emoji.x() + emoji.width(), field.x() + field.width()) - skip;
 	const auto pill = QRectF(left, top, right - left, bottom - top);
-	const auto radius = std::min(pill.height() / 2., double(style::ConvertScale(24)));
+	const auto radius = std::min(pill.height() / 2., double(style::ConvertScale(Nano::CordMode() ? 8 : 24)));
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::historyComposePillBg->c.alpha()
 		? st::historyComposePillBg
 		: st::filterInputInactiveBg); // transparent for the glass
 	p.drawRoundedRect(pill, radius, radius);
-	if (_send && !_send->isHidden() && _send->parentWidget() == _wrap.get()) {
+	if (_send
+		&& !_send->isHidden()
+		&& _send->parentWidget() == _wrap.get()
+		&& !Nano::CordMode()) {
 		const auto g = _send->geometry();
 		const auto size = std::min(g.width(), g.height()) - 2 * skip;
 		p.setBrush(st::sideBarBgActive);

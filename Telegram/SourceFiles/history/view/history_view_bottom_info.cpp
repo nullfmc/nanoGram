@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_bottom_info.h"
 
+#include "nano/nano_appearance.h"
 #include "nano/nano_hack.h"
 
 #include "nano/nano_options.h"
@@ -509,9 +510,14 @@ void BottomInfo::layoutDateText() {
 		: _data.scheduleRepeatPeriod
 		? (SchedulePeriodText(_data.scheduleRepeatPeriod) + ' ')
 		: QString();
+	const auto noTime = (_data.flags & Data::Flag::NoTime) && !editedPrimary;
 	const auto author = _data.author;
-	const auto prefix = !author.isEmpty() ? u", "_q : QString();
-	const auto date = editedPrimary
+	const auto prefix = (!author.isEmpty() && !(noTime && edited.isEmpty()))
+		? u", "_q
+		: QString();
+	const auto date = noTime
+		? edited.trimmed()
+		: editedPrimary
 		? FormatEditedDate(_data.date, _data.editedDate)
 		: edited + ((_data.flags
 			& (Data::Flag::ForwardedDate | Data::Flag::FullDate))
@@ -676,8 +682,15 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
 	auto result = BottomInfo::Data();
 	result.date = message->dateTime();
 	result.effectId = item->effectId();
-	if (message->hasOutLayout()) {
+	if (message->hasOutLayout()
+		|| (Nano::CordMode()
+			&& item->out()
+			&& !item->isPost()
+			&& !item->history()->peer->isSelf())) {
 		result.flags |= Flag::OutLayout;
+	}
+	if (message->nanoTimeNearName()) {
+		result.flags |= Flag::NoTime;
 	}
 	if (message->context() == Context::Replies) {
 		result.flags |= Flag::RepliesContext;

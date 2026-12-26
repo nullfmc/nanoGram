@@ -533,7 +533,180 @@ void AddPrivacy(
 	add(Privacy::Key::Calls, Text("Звонки", "Calls"));
 }
 
-// Two small living windows, a click switches the whole app.
+// The nanoCord window: servers, channels and rows of messages.
+void PaintCordCard(QPainter &p, QRectF view, double at) {
+	const auto unit = style::Scale() / 100.;
+	const auto c = CordPalette();
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.fillRect(view, c.chat);
+	const auto rail = 21 * unit;
+	const auto list = view.width() * 0.34;
+	p.fillRect(QRectF(view.x(), view.y(), rail, view.height()), c.lowest);
+	p.fillRect(
+		QRectF(view.x() + rail, view.y(), list, view.height()),
+		c.lower);
+	const auto chosen = std::clamp(int(at * 4), 0, 3);
+	const auto colors = std::array{
+		c.accent,
+		QColor(0x3d, 0x9e, 0x60),
+		QColor(0xe9, 0x8a, 0x3a),
+		QColor(0xd6, 0x4b, 0x8a),
+	};
+	for (auto i = 0; i != 4; ++i) {
+		const auto top = view.y() + (9 + i * 19) * unit;
+		p.setBrush(colors[i]);
+		p.drawRoundedRect(
+			QRectF(view.x() + 4.5 * unit, top, 13 * unit, 13 * unit),
+			4 * unit,
+			4 * unit);
+		if (i == chosen) {
+			p.setBrush(c.strong);
+			p.drawRoundedRect(
+				QRectF(
+					view.x() - 2 * unit,
+					top + 1.5 * unit,
+					4 * unit,
+					10 * unit),
+				2 * unit,
+				2 * unit);
+		}
+	}
+	const auto bar = [&](double x, double y, double width, QColor color) {
+		p.setBrush(color);
+		p.drawRoundedRect(
+			QRectF(x, y, width, 3.2 * unit),
+			1.6 * unit,
+			1.6 * unit);
+	};
+	auto text = c.text;
+	text.setAlphaF(0.5);
+	auto muted = c.muted;
+	muted.setAlphaF(0.6);
+	const auto left = view.x() + rail;
+	bar(left + 7 * unit, view.y() + 9 * unit, list * 0.6, c.strong);
+	for (auto i = 0; i != 6; ++i) {
+		const auto top = view.y() + (22 + i * 14) * unit;
+		if (i == chosen) {
+			auto back = c.muted;
+			back.setAlphaF(0.2);
+			p.setBrush(back);
+			p.drawRoundedRect(
+				QRectF(left + 3 * unit, top, list - 6 * unit, 12 * unit),
+				3 * unit,
+				3 * unit);
+		}
+		bar(
+			left + 8 * unit,
+			top + 4.4 * unit,
+			(list - 18 * unit) * (0.55 + 0.15 * ((i * 2) % 3)),
+			(i == chosen) ? c.strong : muted);
+	}
+	const auto chat = left + list + 7 * unit;
+	const auto width = view.right() - chat - 7 * unit;
+	for (auto i = 0; i != 3; ++i) {
+		const auto top = view.y() + (12 + i * 33) * unit;
+		p.setBrush(colors[(i + 1) % 4]);
+		p.drawEllipse(QRectF(chat, top, 12 * unit, 12 * unit));
+		bar(chat + 16 * unit, top + 1 * unit, width * 0.28, colors[(i + 1) % 4]);
+		bar(chat + 16 * unit, top + 9 * unit, (width - 16 * unit) * 0.9, text);
+		bar(
+			chat + 16 * unit,
+			top + 16 * unit,
+			(width - 16 * unit) * (0.4 + 0.15 * i),
+			text);
+	}
+	p.setBrush(c.field);
+	p.drawRoundedRect(
+		QRectF(chat, view.bottom() - 21 * unit, width, 14 * unit),
+		4 * unit,
+		4 * unit);
+}
+
+// Four circles with the themes of nanoCord.
+void AddCordThemes(not_null<Ui::VerticalLayout*> container) {
+	const auto size = style::ConvertScale(44);
+	const auto label = st::normalFont->height + style::ConvertScale(8);
+	const auto row = container->add(
+		object_ptr<Ui::RpWidget>(container),
+		style::margins(0, style::ConvertScale(8), 0, style::ConvertScale(4)));
+	row->resize(row->width(), size + label);
+	const auto names = std::array{
+		Text("Пепел", "Ash"),
+		Text("Тёмная", "Dark"),
+		Text("Оникс", "Onyx"),
+		Text("Светлая", "Light"),
+	};
+	const auto order = std::array{
+		CordTheme::Light,
+		CordTheme::Ash,
+		CordTheme::Dark,
+		CordTheme::Onyx,
+	};
+	auto buttons = std::vector<Ui::AbstractButton*>();
+	for (const auto theme : order) {
+		const auto name = names[int(theme)];
+		const auto button = Ui::CreateChild<Ui::AbstractButton>(row);
+		button->setPointerCursor(true);
+		button->setAccessibleName(name);
+		button->setClickedCallback([=] { SetCordTheme(theme); });
+		button->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(button);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto unit = style::Scale() / 100.;
+			const auto c = CordPalette(theme);
+			const auto circle = QRectF(
+				(button->width() - size) / 2. + 3 * unit,
+				3 * unit,
+				size - 6 * unit,
+				size - 6 * unit);
+			const auto chosen = (CurrentCordTheme() == theme);
+			auto path = QPainterPath();
+			path.addEllipse(circle);
+			p.fillPath(path, c.chat);
+			p.save();
+			p.setClipPath(path);
+			p.fillRect(
+				QRectF(
+					circle.x(),
+					circle.y(),
+					circle.width() * 0.4,
+					circle.height()),
+				c.lowest);
+			p.restore();
+			p.setBrush(Qt::NoBrush);
+			p.setPen(QPen(
+				chosen ? c.accent : QColor(0x97, 0x97, 0x9f, 110),
+				(chosen ? 2.5 : 1.) * unit));
+			p.drawEllipse(circle);
+			p.setPen(chosen ? st::windowBoldFg : st::windowSubTextFg);
+			p.setFont(st::normalFont);
+			p.drawText(
+				QRectF(0, size, button->width(), label),
+				Qt::AlignCenter,
+				name);
+		}, button->lifetime());
+		button->show();
+		buttons.push_back(button);
+	}
+	style::PaletteChanged() | rpl::on_next([=] {
+		for (const auto button : buttons) {
+			button->update();
+		}
+	}, row->lifetime());
+	row->widthValue() | rpl::on_next([=](int width) {
+		const auto one = std::min(
+			style::ConvertScale(92),
+			width / int(buttons.size()));
+		auto left = (width - one * int(buttons.size())) / 2;
+		for (const auto button : buttons) {
+			button->setGeometry(left, 0, one, size + label);
+			left += one;
+		}
+	}, row->lifetime());
+}
+
+// Three small living windows, a click switches the whole app.
 void AddDesigns(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller) {
@@ -553,7 +726,7 @@ void AddDesigns(
 		style::margins(0, style::ConvertScale(12), 0, 0));
 	row->resize(row->width(), height);
 	const auto state = row->lifetime().make_state<State>();
-	auto cards = std::array<Ui::AbstractButton*, 2>();
+	auto cards = std::array<Ui::AbstractButton*, 3>();
 	const auto invalidate = [=] {
 		state->walls = {};
 		row->update();
@@ -563,14 +736,20 @@ void AddDesigns(
 		GlassModeChanges() | rpl::to_empty
 	) | rpl::on_next(invalidate, row->lifetime());
 
-	for (auto index = 0; index != 2; ++index) {
-		const auto glass = (index == 1);
+	for (auto index = 0; index != 3; ++index) {
+		const auto design = Design(index);
+		const auto glass = (design == Design::Glass);
+		const auto name = glass
+			? u"Liquid Glass"_q
+			: (design == Design::Cord)
+			? u"nanoCord"_q
+			: u"Material You"_q;
 		const auto card = Ui::CreateChild<Ui::AbstractButton>(row);
 		cards[index] = card;
 		card->setPointerCursor(true);
-		card->setAccessibleName(glass ? u"Liquid Glass"_q : u"Material You"_q);
+		card->setAccessibleName(name);
 		card->setClickedCallback([=] {
-			Glass::SwitchDesign(controller, glass);
+			Glass::SwitchDesign(controller, design);
 		});
 		card->paintRequest() | rpl::on_next([=] {
 			const auto unit = style::Scale() / 100.;
@@ -580,6 +759,49 @@ void AddDesigns(
 				3,
 				card->width() - 6,
 				card->height() - label - 6);
+			const auto accent = st::windowBgActive->c;
+			auto gray = st::windowSubTextFg->c;
+			gray.setAlphaF(0.45);
+			const auto finish = [&](const QImage &scene) {
+				auto p = QPainter(card);
+				auto hq = PainterHighQualityEnabler(p);
+				const auto radius = 14 * unit;
+				auto path = QPainterPath();
+				path.addRoundedRect(view, radius, radius);
+				auto brush = QBrush(scene);
+				brush.setTransform(
+					QTransform::fromScale(1. / ratio, 1. / ratio));
+				p.fillPath(path, brush);
+				const auto chosen = (CurrentDesign() == design);
+				p.setBrush(Qt::NoBrush);
+				p.setPen(QPen(
+					chosen ? accent : gray,
+					(chosen ? 2.5 : 1.) * unit));
+				p.drawRoundedRect(view, radius, radius);
+				p.setPen(chosen ? accent : st::windowFg->c);
+				p.setFont(st::semiboldFont);
+				p.drawText(
+					QRectF(0, card->height() - label, card->width(), label),
+					Qt::AlignCenter,
+					name);
+			};
+			if (design == Design::Cord) {
+				auto scene = QImage(
+					card->size() * ratio,
+					QImage::Format_ARGB32_Premultiplied);
+				scene.setDevicePixelRatio(ratio);
+				scene.fill(Qt::transparent);
+				{
+					auto q = QPainter(&scene);
+					PaintCordCard(
+						q,
+						view,
+						state->lens.rect().center().x()
+							/ std::max(state->width, 1));
+				}
+				finish(scene);
+				return;
+			}
 			const auto dark = st::windowBg->c.lightness() < 128;
 			auto &wall = state->walls[index];
 			if (wall.isNull()) {
@@ -602,12 +824,9 @@ void AddDesigns(
 						(image.width() - part.width()) / 2.,
 						(image.height() - part.height()) / 2.), part));
 			}
-			const auto accent = st::windowBgActive->c;
 			const auto surface = glass
 				? (dark ? QColor(0x1c, 0x24, 0x2d) : QColor(0xf7, 0xf9, 0xfb))
 				: st::windowBg->c;
-			auto gray = st::windowSubTextFg->c;
-			gray.setAlphaF(0.45);
 
 			// everything that lies below the glass
 			auto scene = wall;
@@ -823,26 +1042,7 @@ void AddDesigns(
 					18 * unit) }, drop);
 			}
 
-			auto p = QPainter(card);
-			auto hq = PainterHighQualityEnabler(p);
-			const auto radius = 14 * unit;
-			auto path = QPainterPath();
-			path.addRoundedRect(view, radius, radius);
-			auto brush = QBrush(scene);
-			brush.setTransform(
-				QTransform::fromScale(1. / ratio, 1. / ratio));
-			p.fillPath(path, brush);
-			const auto chosen = (GlassMode() == glass);
-			auto border = chosen ? accent : gray;
-			p.setBrush(Qt::NoBrush);
-			p.setPen(QPen(border, (chosen ? 2.5 : 1.) * unit));
-			p.drawRoundedRect(view, radius, radius);
-			p.setPen(chosen ? accent : st::windowFg->c);
-			p.setFont(st::semiboldFont);
-			p.drawText(
-				QRectF(0, card->height() - label, card->width(), label),
-				Qt::AlignCenter,
-				glass ? u"Liquid Glass"_q : u"Material You"_q);
+			finish(scene);
 		}, card->lifetime());
 		card->show();
 	}
@@ -851,14 +1051,16 @@ void AddDesigns(
 		const auto padding = st::boxRowPadding.left();
 		const auto gap = style::ConvertScale(12);
 		const auto one = std::min(
-			(width - 2 * padding - gap) / 2,
-			style::ConvertScale(260));
+			(width - 2 * padding - 2 * gap) / 3,
+			style::ConvertScale(230));
 		if (one <= 0) {
 			return;
 		}
-		const auto left = (width - 2 * one - gap) / 2;
-		cards[0]->setGeometry(left, 0, one, height);
-		cards[1]->setGeometry(left + one + gap, 0, one, height);
+		auto left = (width - 3 * one - 2 * gap) / 2;
+		for (const auto card : cards) {
+			card->setGeometry(left, 0, one, height);
+			left += one + gap;
+		}
 		invalidate();
 	}, row->lifetime());
 
@@ -877,8 +1079,9 @@ void AddDesigns(
 		const auto passed = state->last ? (now - state->last) : crl::time(8);
 		state->last = now;
 		if (state->lens.step(passed / 1000.)) {
-			cards[0]->update();
-			cards[1]->update();
+			for (const auto card : cards) {
+				card->update();
+			}
 		}
 		return true;
 	});
@@ -907,21 +1110,33 @@ rpl::producer<QString> SettingsSection::title() {
 void SettingsSection::setupContent() {
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 
-	// options which mean nothing for the glass
-	const auto addMaterialOnly = [=] {
-		const auto wrap = content->add(
+	// some options mean nothing for other designs
+	const auto addTo = [](
+			not_null<Ui::VerticalLayout*> parent,
+			base::flat_set<Design> designs) {
+		const auto wrap = parent->add(
 			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-				content,
-				object_ptr<Ui::VerticalLayout>(content)));
-		wrap->toggle(!GlassMode(), anim::type::instant);
-		GlassModeChanges() | rpl::on_next([=](bool glass) {
-			wrap->toggle(!glass, anim::type::normal);
+				parent,
+				object_ptr<Ui::VerticalLayout>(parent)));
+		const auto refresh = [=](anim::type animated) {
+			wrap->toggle(designs.contains(CurrentDesign()), animated);
+		};
+		refresh(anim::type::instant);
+		GlassModeChanges() | rpl::on_next([=] {
+			refresh(anim::type::normal);
 		}, wrap->lifetime());
 		return wrap->entity();
+	};
+	const auto addFor = [=](base::flat_set<Design> designs) {
+		return addTo(content, std::move(designs));
+	};
+	const auto addMaterialOnly = [=] {
+		return addFor({ Design::Material });
 	};
 
 	AddLogo(content, [=] { showOther(WaffleSection::Id()); });
 	AddDesigns(content, controller());
+	AddCordThemes(addFor({ Design::Cord }));
 	{
 		const auto restart = ::Settings::AddButtonWithIcon(
 			content,
@@ -936,13 +1151,14 @@ void SettingsSection::setupContent() {
 		content,
 		rpl::single(Text("Оформление", "Appearance")));
 	AddDarkTheme(content, controller());
-	Ui::AddSkip(content);
+	const auto accents = addFor({ Design::Material, Design::Glass });
+	Ui::AddSkip(accents);
 	Ui::AddSubsectionTitle(
-		content,
+		accents,
 		rpl::single(Text("Акцент", "Accent")));
-	AddAccents(content);
+	AddAccents(accents);
 	AddToggle(
-		content,
+		accents,
 		Text("Обои под цвет акцента", "Wallpaper for the accent"),
 		AccentWallpapers(),
 		[](bool enabled) { SetAccentWallpapers(enabled); });
@@ -967,41 +1183,47 @@ void SettingsSection::setupContent() {
 	Ui::AddSkip(content);
 	AddIconPicker(content);
 
-	Ui::AddSkip(content);
+	// there are no bubbles at all in the nanoCord design
+	const auto bubbles = addFor({ Design::Material, Design::Glass });
+	Ui::AddSkip(bubbles);
 	Ui::AddSubsectionTitle(
-		content,
+		bubbles,
 		rpl::single(Text("Переписка", "Chat")));
 	AddChoice(
-		content,
+		bubbles,
 		Text("Стиль переписки", "Chat style"),
 		{ Text("Телефон", "Phone"), Text("Концепт", "Concept") },
 		int(CurrentChatStyle()),
 		[](int index) { SetChatStyle(ChatStyle(index)); });
 	{
-		const auto material = addMaterialOnly();
+		const auto material = addTo(bubbles, { Design::Material });
 		AddToggle(
 			material,
 			Text("Панель навигации слева", "Navigation side bar"),
 			NavigationRail(),
 			[](bool enabled) { SetNavigationRail(enabled); });
 	}
-	Ui::AddSkip(content);
-	Ui::AddDividerText(content, rpl::single(Text(
+	Ui::AddSkip(bubbles);
+	Ui::AddDividerText(bubbles, rpl::single(Text(
 		"Концепт: круглые пузыри без хвостиков и теней и поле ввода-пилюля. "
 		"Телефон: как в Telegram на телефоне. Стиль и панель применятся после перезапуска.",
 		"Concept: round bubbles without tails and shadows, a pill shaped field. "
 		"Phone: like Telegram on phones. Applies after a restart.")));
-	Ui::AddSkip(content);
+	Ui::AddSkip(bubbles);
 	Ui::AddSubsectionTitle(
-		content,
+		bubbles,
 		rpl::single(Text("Пузыри сообщений", "Message bubbles")));
-	AddBubbles(content);
+	AddBubbles(bubbles);
+	Ui::AddSkip(bubbles);
+	Ui::AddDividerText(bubbles, rpl::single(Text(
+		"Скругление и хвостики применятся после перезапуска.",
+		"Corners and tails apply after a restart.")));
+
+	Ui::AddSkip(content);
 	AddAnimations(content);
 	Ui::AddSkip(content);
 	Ui::AddDividerText(content, rpl::single(Text(
-		"Скругление и хвостики применятся после перезапуска. "
 		"Плавные анимации идут медленнее обычных.",
-		"Corners and tails apply after a restart. "
 		"Smooth animations are slower than the default ones.")));
 
 	Ui::AddSkip(content);

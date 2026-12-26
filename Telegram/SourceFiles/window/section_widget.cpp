@@ -366,6 +366,10 @@ void SectionWidget::PaintBackground(
 		}
 	}
 
+	if (Nano::CordMode()) {
+		QPainter(widget).fillRect(clip, st::windowBg);
+		return;
+	}
 	if (Nano::GlassMode()
 		&& controller->content()->isAncestorOf(widget)) {
 		// nanoGram: one wallpaper lies under the chat list and the chat

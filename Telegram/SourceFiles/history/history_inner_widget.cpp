@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_inner_widget.h"
 
+#include "nano/nano_appearance.h"
 #include "nano/nano_hack.h"
 #include "nano/nano_plugins.h"
 
@@ -555,6 +556,24 @@ HistoryInner::HistoryInner(
 		}
 	}, lifetime());
 
+	Nano::GlassModeChanges() | rpl::on_next([=] {
+		const auto relayout = [](History *history) {
+			if (!history) {
+				return;
+			}
+			for (const auto &block : history->blocks) {
+				for (const auto &view : block->messages) {
+					view->itemDataChanged();
+					view->previousInBlocksChanged();
+					view->setPendingResize();
+				}
+			}
+			history->forceFullResize();
+		};
+		relayout(_migrated);
+		relayout(_history);
+	}, lifetime());
+
 	_selectScroll.scrolls(
 	) | rpl::on_next([=](int d) {
 		_scroll->scrollToY(_scroll->scrollTop() + d);
@@ -1086,6 +1105,12 @@ void HistoryInner::enumerateUserpics(Method method) {
 		const auto item = view->data();
 		if (view->isHidden() || item->isService()) {
 			return true;
+		}
+
+		if (Nano::CordMode()) {
+			// the photo stays near the name, on top of the pack
+			return !view->displayFromPhoto()
+				|| method(view, itemtop + view->marginTop());
 		}
 
 		if (lowestAttachedItemTop < 0 && view->isAttachedToNext()) {

@@ -263,6 +263,9 @@ public:
 	// hasFromPhoto() returns true even if we don't display the photo
 	// but we need to skip a place at the left side for this photo
 	bool hasFromPhoto() const override;
+	[[nodiscard]] bool nanoTimeNearName() const;
+	[[nodiscard]] QString nanoNameTime() const;
+	[[nodiscard]] bool hidesBottomInfo() const override;
 	bool displayFromPhoto() const override;
 	bool hasFromName() const override;
 	bool displayFromName() const override;
@@ -569,6 +572,7 @@ private:
 	uint32 _postShowingAuthor : 1 = 0;
 	mutable uint32 _fromLinkRipplePointSet : 1 = 0;
 
+	bool _nanoNoTime = false;
 	BottomInfo _bottomInfo;
 	mutable QPoint _lastMediaPosition;
 

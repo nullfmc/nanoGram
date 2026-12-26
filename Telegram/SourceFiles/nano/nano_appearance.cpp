@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
 #include "styles/style_basic.h"
+#include "styles/style_chat.h"
 
 #include <array>
 
@@ -68,7 +69,9 @@ namespace {
 } // namespace
 
 UserpicShape CurrentUserpicShape() {
-	return GlassMode() ? UserpicShape::Circle : Shape();
+	return (CurrentDesign() != Design::Material)
+		? UserpicShape::Circle
+		: Shape();
 }
 
 void SetUserpicShape(UserpicShape shape) {
@@ -230,30 +233,142 @@ void ReapplyEmbeddedTheme() {
 
 } // namespace
 
-bool GlassMode() {
+namespace {
+
+// Discord-like sizes. Everything is laid out from these values, they are
+// put back when another design is chosen.
+void ApplyCordMetrics(bool enabled) {
+	struct Saved {
+		int photo = 0;
+		int photoSkip = 0;
+		int attached = 0;
+		style::margins margin;
+		style::margins padding;
+	};
+	static auto saved = std::optional<Saved>();
+	const auto set = [](const auto &reference, auto value) {
+		const_cast<std::decay_t<decltype(reference)>&>(reference) = value;
+	};
+	if (enabled && !saved) {
+		saved = Saved{
+			.photo = st::msgPhotoSize,
+			.photoSkip = st::msgPhotoSkip,
+			.attached = st::msgMarginTopAttached,
+			.margin = st::msgMargin,
+			.padding = st::msgPadding,
+		};
+		const auto px = [](int value) { return style::ConvertScale(value); };
+		set(st::msgPhotoSize, px(40));
+		set(st::msgPhotoSkip, px(56));
+		set(st::msgMarginTopAttached, px(1));
+		set(st::msgMargin, style::margins(px(16), px(15), px(72), px(1)));
+		set(st::msgPadding, style::margins(0, px(1), px(8), px(2)));
+	} else if (!enabled && saved) {
+		set(st::msgPhotoSize, saved->photo);
+		set(st::msgPhotoSkip, saved->photoSkip);
+		set(st::msgMarginTopAttached, saved->attached);
+		set(st::msgMargin, saved->margin);
+		set(st::msgPadding, saved->padding);
+		saved = std::nullopt;
+	}
+}
+
+} // namespace
+
+Design CurrentDesign() {
 	static const auto &values = Values();
 	const auto i = values.find(QByteArray("glass"));
-	return (i != end(values)) && (i->second != 0);
+	return (i == end(values) || i->second < 0 || i->second > 2)
+		? Design::Material
+		: Design(i->second);
+}
+
+bool GlassMode() {
+	return CurrentDesign() == Design::Glass;
+}
+
+bool CordMode() {
+	return CurrentDesign() == Design::Cord;
+}
+
+CordTheme CurrentCordTheme() {
+	if (!Window::Theme::IsNightMode()) {
+		return CordTheme::Light;
+	}
+	const auto value = Value("cord_theme", int(CordTheme::Dark));
+	return (value >= 0 && value < int(CordTheme::Light))
+		? CordTheme(value)
+		: CordTheme::Dark;
+}
+
+CordColors CordPalette(CordTheme theme) {
+	const auto c = [](uint32 rgb) { return QColor::fromRgb(rgb); };
+	const auto accent = c(0x5865f2);
+	switch (theme) {
+	case CordTheme::Light: return {
+		c(0xf3f3f4), c(0xfbfbfb), c(0xffffff), c(0xffffff), c(0xebeced),
+		c(0x2e2e34), c(0x28282d), c(0x595a63), c(0x6c6d76),
+		c(0x006dd4), c(0x269153), c(0xd6363f), accent };
+	case CordTheme::Ash: return {
+		c(0x2c2d32), c(0x323339), c(0x393a41), c(0x3f4048), c(0x43444c),
+		c(0xf3f3f4), c(0xffffff), c(0xc5c6ca), c(0xabacb2),
+		c(0x76aff6), c(0x3d9e60), c(0xda3e44), accent };
+	case CordTheme::Dark: return {
+		c(0x121214), c(0x1a1a1e), c(0x222327), c(0x2c2d32), c(0x2a2a2f),
+		c(0xefeff1), c(0xfbfbfb), c(0xabacb2), c(0x96979e),
+		c(0x4d96ee), c(0x3d9e60), c(0xda3e44), accent };
+	case CordTheme::Onyx: return {
+		c(0x000000), c(0x000000), c(0x101013), c(0x17181b), c(0x17181c),
+		c(0xd4d5d8), c(0xdcdcdf), c(0x96979e), c(0x81828a),
+		c(0x2781e7), c(0x3d9e60), c(0xda3e44), accent };
+	}
+	Unexpected("Theme in CordPalette.");
+}
+
+CordColors CordPalette() {
+	return CordPalette(CurrentCordTheme());
 }
 
 rpl::producer<bool> GlassModeChanges() {
 	return GlassStream().events();
 }
 
-void SetGlassMode(bool enabled) {
-	if (GlassMode() == enabled) {
-		return;
-	}
-	SetValue("glass", enabled ? 1 : 0);
-	Ui::Cupertino::SetEnabled(enabled);
+namespace {
+
+void ReapplyPalette() {
 	const auto path = Window::Theme::Background()->themeObject().pathAbsolute;
 	if (path.isEmpty() || Window::Theme::IsEmbeddedTheme(path)) {
 		ReapplyEmbeddedTheme(); // the palette of the new design
 	} else {
 		style::NotifyPaletteChanged();
 	}
+}
+
+} // namespace
+
+void SetDesign(Design design) {
+	if (CurrentDesign() == design) {
+		return;
+	}
+	SetValue("glass", int(design));
+	Ui::Cupertino::SetEnabled(GlassMode());
+	Ui::Cupertino::SetPlainSurfaces(CordMode());
+	ApplyCordMetrics(CordMode());
+	ReapplyPalette();
 	ApplyAccentWallpaper();
-	GlassStream().fire_copy(enabled);
+	GlassStream().fire(GlassMode());
+}
+
+void SetCordTheme(CordTheme theme) {
+	if (theme != CordTheme::Light) {
+		SetValue("cord_theme", int(theme));
+	}
+	if (Window::Theme::IsNightMode() != (theme != CordTheme::Light)) {
+		Window::Theme::ToggleNightMode();
+		Window::Theme::KeepApplied();
+	} else {
+		ReapplyPalette();
+	}
 }
 
 QColor CurrentAccent() {
@@ -296,7 +411,8 @@ void ToggleDarkTheme(not_null<Window::Controller*> window) {
 
 
 bool CookieGroups() {
-	return !GlassMode() && (Value("cookie_groups", 1) != 0);
+	return (CurrentDesign() == Design::Material)
+		&& (Value("cookie_groups", 1) != 0);
 }
 
 void SetCookieGroups(bool enabled) {
@@ -391,7 +507,7 @@ namespace {
 } // namespace
 
 void ApplyDynamicColor() {
-	if (!DynamicColor()) {
+	if (!DynamicColor() || CordMode()) {
 		return;
 	}
 	using namespace Window::Theme;
@@ -420,7 +536,7 @@ void SetBubbleRadius(int radius) {
 }
 
 bool BubbleTails() {
-	return Value("bubble_tails", 1) != 0;
+	return !CordMode() && (Value("bubble_tails", 1) != 0);
 }
 
 void SetBubbleTails(bool enabled) {
@@ -524,7 +640,8 @@ void SetStreamerMode(bool enabled, not_null<Main::Session*> session) {
 }
 
 ChatStyle CurrentChatStyle() {
-	return (Value("chat_style", 1) == 0) ? ChatStyle::Phone : ChatStyle::Concept;
+	return (CordMode() || Value("chat_style", 1) == 0)
+		? ChatStyle::Phone : ChatStyle::Concept;
 }
 
 void SetChatStyle(ChatStyle style) {
@@ -596,7 +713,7 @@ QImage DesignWallpaper(bool glass, bool dark) {
 
 void ApplyAccentWallpaper() {
 	// with Material You the wallpaper drives the accent, not the other way
-	if (!AccentWallpapers() || DynamicColor()) {
+	if (CordMode() || !AccentWallpapers() || DynamicColor()) {
 		return;
 	}
 	auto image = DesignWallpaper(GlassMode(), Window::Theme::IsNightMode());
@@ -803,7 +920,245 @@ void ApplyGlassTones() {
 
 } // namespace
 
+namespace {
+
+[[nodiscard]] QColor CordMix(QColor base, QColor over, float64 part) {
+	return QColor(
+		int(base.red() + (over.red() - base.red()) * part),
+		int(base.green() + (over.green() - base.green()) * part),
+		int(base.blue() + (over.blue() - base.blue()) * part));
+}
+
+void ApplyCordTones() {
+	// the night mode flag changes only when the switch is confirmed, so the
+	// freshly loaded palette tells which one is being applied
+	const auto night = (st::windowBg->c.lightness() < 128);
+	const auto value = Value("cord_theme", int(CordTheme::Dark));
+	const auto c = CordPalette(!night
+		? CordTheme::Light
+		: (value >= 0 && value < int(CordTheme::Light))
+		? CordTheme(value)
+		: CordTheme::Dark);
+	const auto set = [](const char *name, QColor color) {
+		style::main_palette::setColor(
+			QLatin1String(name),
+			uchar(color.red()),
+			uchar(color.green()),
+			uchar(color.blue()),
+			uchar(color.alpha()));
+	};
+	const auto all = [&](
+			std::initializer_list<const char*> names,
+			QColor color) {
+		for (const auto name : names) {
+			set(name, color);
+		}
+	};
+	const auto alpha = [](QColor color, int value) {
+		color.setAlpha(value);
+		return color;
+	};
+	const auto over = QColor(0x97, 0x97, 0x9f);
+	const auto mix = [&](QColor base, float64 part) {
+		return CordMix(base, over, part);
+	};
+	const auto dark = c.chat.lightness() < 128;
+	const auto white = QColor(255, 255, 255);
+
+	// everything without a rule below: calm grays around the chat surface,
+	// the accent of the theme turns to the blue-violet one
+	static constexpr const char *kNames[] = {
+#include "nano/nano_palette_names.inc"
+	};
+	const auto palette = style::main_palette::get();
+	const auto wasBase = st::windowBg->c.lightnessF();
+	const auto wasHue = st::windowBgActive->c.hslHueF();
+	for (const auto name : kNames) {
+		const auto key = QLatin1String(name);
+		const auto index = style::internal::GetPaletteIndex(key);
+		if (index < 0) {
+			continue;
+		}
+		const auto was = palette->colorAtIndex(index)->c;
+		if (!was.alpha()) {
+			continue;
+		}
+		const auto high = std::max({ was.red(), was.green(), was.blue() });
+		const auto low = std::min({ was.red(), was.green(), was.blue() });
+		const auto l = was.lightnessF();
+		auto now = was;
+		if (high - low > 46) {
+			const auto away = std::abs(double(was.hslHueF()) - wasHue);
+			if (wasHue < 0. || std::min(away, 1. - away) > 0.09) {
+				continue; // red, green and so on
+			}
+			now = QColor::fromHslF(
+				c.accent.hslHueF(),
+				c.accent.hslSaturationF(),
+				l);
+		} else {
+			const auto background = key.contains(QLatin1String("Bg"))
+				&& !key.contains(QLatin1String("Fg"));
+			const auto shift = background
+				? (c.chat.lightnessF() - wasBase)
+				: 0.;
+			now = QColor::fromHslF(
+				0.66,
+				0.05,
+				std::clamp(l + shift, 0., 1.));
+		}
+		now.setAlpha(was.alpha());
+		set(name, now);
+	}
+
+	all({ "windowBg", "topBarBg", "historyComposeAreaBg", "historyPinnedBg",
+		"historyComposeButtonBg", "contactsBg", "introBg", "boxBg",
+		"filterInputActiveBg", "notificationBg", "lightButtonBg",
+	}, c.chat);
+	all({ "windowBgOver", "contactsBgOver", "historyComposeButtonBgOver",
+		"lightButtonBgOver",
+	}, mix(c.chat, .12));
+	all({ "windowBgRipple", "historyComposeButtonBgRipple",
+		"lightButtonBgRipple",
+	}, mix(c.chat, .2));
+	all({ "windowFg", "windowFgOver", "historyTextInFg", "historyTextOutFg",
+		"historyTextInFgSelected", "historyTextOutFgSelected",
+		"historyComposeAreaFg", "boxTextFg", "contactsNameFg",
+	}, c.text);
+	all({ "windowBoldFg", "windowBoldFgOver", "boxTitleFg",
+		"historyFileNameInFg", "historyFileNameInFgSelected",
+		"introTitleFg",
+	}, c.strong);
+	all({ "windowSubTextFg", "windowSubTextFgOver", "contactsStatusFg",
+		"contactsStatusFgOver", "placeholderFg", "placeholderFgActive", "boxTitleAdditionalFg",
+		"msgInDateFg", "msgInDateFgSelected", "mediaInFg",
+		"mediaInFgSelected", "historyComposeAreaFgService",
+	}, c.muted);
+	all({ "windowBgActive", "activeButtonBg", "activeLineFg",
+		"historySendIconFg", "historySendIconFgOver", "sliderBgActive",
+		"dialogsVerifiedIconBg", "dialogsVerifiedIconBgOver",
+		"dialogsVerifiedIconBgActive", "filterInputBorderFg",
+	}, c.accent);
+	all({ "activeButtonBgOver" }, c.accent.darker(114));
+	all({ "activeButtonBgRipple" }, c.accent.darker(130));
+	all({ "windowActiveTextFg", "historyLinkInFg", "historyLinkInFgSelected",
+		"historyLinkOutFg", "historyLinkOutFgSelected", "msgInServiceFg",
+		"msgInServiceFgSelected", "lightButtonFg", "lightButtonFgOver",
+		"contactsStatusFgOnline", "msgInReplyBarColor",
+		"msgInReplyBarSelColor", "historyReplyIconFg",
+	}, c.link);
+	all({ "menuIconFg", "historyComposeIconFg", "dialogsMenuIconFg",
+		"emojiIconFg", "cancelIconFg", "smallCloseIconFg",
+	}, c.subtle);
+	all({ "menuIconFgOver", "historyComposeIconFgOver", "cancelIconFgOver",
+		"dialogsMenuIconFgOver", "smallCloseIconFgOver",
+	}, c.strong);
+
+	// menus and panels are a step above the chat
+	all({ "menuBg", "emojiPanBg", "emojiPanHeaderBg", "historyToDownBg",
+		"stickerPreviewBg",
+	}, c.highest);
+	all({ "menuBgOver", "historyToDownBgOver" }, mix(c.highest, .14));
+	all({ "menuBgRipple", "historyToDownBgRipple" }, mix(c.highest, .22));
+	all({ "emojiPanCategories" }, mix(c.highest, .06));
+	all({ "boxDividerBg", "boxSearchBg" }, dark ? c.lower : c.lowest);
+	all({ "historyReplyBg", "searchedBarBg", "historyForwardChooseBg",
+	}, c.lower);
+
+	// channels
+	all({ "dialogsBg", "mainMenuBg", "mainMenuCoverBg" }, c.lower);
+	all({ "dialogsBgOver" }, mix(c.lower, .12));
+	all({ "dialogsBgActive" }, mix(c.lower, .22));
+	all({ "dialogsRippleBg" }, mix(c.lower, .2));
+	all({ "dialogsRippleBgActive" }, mix(c.lower, .3));
+	all({ "filterInputInactiveBg", "filterInputActiveBg" }, c.field);
+	all({ "dialogsNameFg", "dialogsNameFgOver", "dialogsNameFgActive",
+		"dialogsTextFgActive",
+	}, c.strong);
+	all({ "dialogsTextFg", "dialogsTextFgOver", "dialogsDateFg",
+		"dialogsDateFgOver", "dialogsDateFgActive", "dialogsArchiveFg",
+		"dialogsArchiveFgOver",
+	}, c.muted);
+	all({ "dialogsTextFgService", "dialogsTextFgServiceOver",
+		"dialogsTextFgServiceActive", "dialogsChatIconFg",
+		"dialogsChatIconFgOver", "dialogsChatIconFgActive",
+		"dialogsSentIconFg", "dialogsSentIconFgOver",
+		"dialogsSentIconFgActive", "dialogsSendingIconFg",
+		"dialogsSendingIconFgOver", "dialogsSendingIconFgActive",
+	}, c.subtle);
+	all({ "dialogsDraftFg", "dialogsDraftFgOver", "dialogsDraftFgActive",
+	}, c.danger);
+	all({ "dialogsUnreadBg", "dialogsUnreadBgOver", "dialogsUnreadBgActive",
+		"sideBarBadgeBg", "sideBarBadgeBgActive",
+	}, c.danger);
+	all({ "dialogsUnreadBgMuted", "dialogsUnreadBgMutedOver",
+		"dialogsUnreadBgMutedActive", "sideBarBadgeBgMuted",
+		"sideBarBadgeBgMutedActive",
+	}, dark ? QColor(0x5a, 0x5b, 0x64) : QColor(0xa0, 0xa1, 0xaa));
+	all({ "dialogsUnreadFg", "dialogsUnreadFgOver", "dialogsUnreadFgActive",
+		"dialogsVerifiedIconFg", "dialogsVerifiedIconFgOver",
+		"dialogsVerifiedIconFgActive", "sideBarBadgeFg", "activeButtonFg",
+		"activeButtonFgOver", "windowFgActive",
+	}, white);
+	all({ "dialogsOnlineBadgeFg", "dialogsOnlineBadgeFgActive",
+	}, c.online);
+
+	// servers and the title above them
+	all({ "sideBarBg", "titleBg", "titleBgActive", "titleButtonBg",
+		"titleButtonBgActive", "titleButtonCloseBg",
+		"titleButtonCloseBgActive",
+	}, c.lowest);
+	all({ "sideBarBgActive", "titleButtonBgOver", "titleButtonBgActiveOver",
+	}, mix(c.lowest, .22));
+	all({ "sideBarBgRipple" }, mix(c.lowest, .16));
+	all({ "sideBarTextFg", "sideBarIconFg", "titleFg", "titleButtonFg",
+		"titleButtonFgActive", "titleButtonCloseFg",
+		"titleButtonCloseFgActive",
+	}, c.muted);
+	all({ "sideBarTextFgActive", "sideBarIconFgActive", "titleFgActive",
+		"titleButtonFgOver", "titleButtonFgActiveOver",
+	}, c.strong);
+
+	// messages are plain rows, there is no bubble at all
+	all({ "msgInBg", "msgInShadow", "msgInShadowSelected" }, alpha(c.chat, 0));
+	all({ "msgInBgSelected" }, alpha(c.accent, 60));
+	all({ "historyComposePillBg" }, c.field);
+	all({ "historyOutIconFg", "historyOutIconFgSelected",
+		"historySendingOutIconFg", "historySendingInIconFg",
+	}, c.muted);
+	all({ "msgFileInBg", "msgFileInBgSelected", "msgFileOutBg",
+		"msgFileOutBgSelected", "msgWaveformInActive",
+		"msgWaveformInActiveSelected", "msgWaveformOutActive",
+		"msgWaveformOutActiveSelected",
+	}, c.accent);
+	all({ "msgFileInBgOver" }, c.accent.darker(114));
+	all({ "mediaPlayerActiveFg", "mediaPlayerDisabledFg" }, c.accent);
+	all({ "mediaPlayerInactiveFg", "sliderBgInactive" }, mix(c.chat, .4));
+	all({ "historyFileInIconFg", "historyFileInIconFgSelected",
+		"historyFileOutIconFg", "historyFileOutIconFgSelected",
+		"historyFileInRadialFg", "historyFileInRadialFgSelected",
+		"historyFileOutRadialFg", "historyFileOutRadialFgSelected",
+		"historyFileThumbIconFg", "historyFileThumbIconFgSelected",
+		"historyFileThumbRadialFg", "historyFileThumbRadialFgSelected",
+	}, white);
+	all({ "msgWaveformInInactive", "msgWaveformInInactiveSelected",
+		"msgWaveformOutInactive", "msgWaveformOutInactiveSelected",
+	}, mix(c.chat, .5));
+	all({ "msgServiceBg" }, mix(c.chat, .14));
+	all({ "msgServiceBgSelected" }, mix(c.chat, .3));
+	all({ "msgServiceFg" }, c.subtle);
+	all({ "shadowFg", "historyUnreadBarBorder" }, alpha(over, dark ? 31 : 71));
+	all({ "titleShadow" }, alpha(over, 0));
+}
+
+} // namespace
+
 void AdjustIncomingBubbles() {
+	if (CordMode()) {
+		ApplyCordTones();
+		ApplyPluginColors();
+		return;
+	}
 	if (!GlassMode()) {
 		ApplyMaterialTones();
 	}
@@ -839,6 +1194,10 @@ void AdjustIncomingBubbles() {
 	ApplyPluginColors();
 }
 
+void StartCordMetrics() {
+	ApplyCordMetrics(CordMode());
+}
+
 void ToggleDarkThemeSmooth(not_null<Window::Controller*> window) {
 	const auto widget = window->widget();
 	auto snapshot = Ui::GrabWidget(widget);
@@ -871,6 +1230,7 @@ void ToggleDarkThemeSmooth(not_null<Window::Controller*> window) {
 
 void StartAppearance() {
 	Ui::Cupertino::SetEnabled(GlassMode());
+	Ui::Cupertino::SetPlainSurfaces(CordMode());
 	if (GlassMode()) {
 		// called before the styles are started, San Francisco is not free
 		style::SetNanoFontFamily(u"Inter"_q);

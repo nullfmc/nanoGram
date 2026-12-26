@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_message.h"
 
 #include "nano/nano_appearance.h"
+#include "nano/nano_options.h"
 
 #include "api/api_suggest_post.h"
 #include "api/api_transcribes.h"
@@ -77,6 +78,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace HistoryView {
 namespace {
+
+// Rows without bubbles have small paddings, the ticks stay on the text line.
+[[nodiscard]] int NanoInfoSkipBottom() {
+	return Nano::CordMode()
+		? st::msgPadding.bottom()
+		: (st::msgPadding.bottom() - st::msgDateDelta.y());
+}
 
 base::options::toggle UnlimitedMessageWidth({
 	.id = kOptionUnlimitedMessageWidth,
@@ -1388,7 +1396,7 @@ QRect Message::effectIconGeometry() const {
 		} else {
 			return fromBottomInfo({
 				inner.left() + inner.width() - (st::msgPadding.right() - st::msgDateDelta.x()),
-				inner.top() + inner.height() - (st::msgPadding.bottom() - st::msgDateDelta.y()),
+				inner.top() + inner.height() - NanoInfoSkipBottom(),
 			});
 		}
 	} else if (mediaDisplayed) {
@@ -1633,6 +1641,10 @@ QSize Message::performCountOptimalSize() {
 				}
 				if (Has<RightBadge>()) {
 					namew += st::msgPadding.right() + rightBadgeWidth();
+				}
+				if (nanoTimeNearName()) {
+					namew += st::msgServiceFont->spacew * 3
+						+ st::msgDateFont->width(nanoNameTime());
 				}
 				accumulate_max(maxWidth, namew);
 				accumulate_max(nonTextMax, namew);
@@ -1946,6 +1958,23 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 	}
 
 	p.setTextPalette(stm->textPalette);
+
+	if (isAttachedToPrevious()
+		&& Element::Hovered() == this
+		&& nanoTimeNearName()) {
+		// the rows below the first one show their time in the margin
+		const auto time = nanoNameTime();
+		const auto &font = st::msgDateFont;
+		p.setFont(font);
+		p.setPen(stm->msgDateFg);
+		p.drawText(
+			g.left() - style::ConvertScale(6) - font->width(time),
+			g.top()
+				+ st::msgPadding.top()
+				+ (st::msgNameFont->height - font->height) / 2
+				+ font->ascent,
+			time);
+	}
 
 	if (_reactions && !reactionsInBubble) {
 		const auto reactionsHeight = st::mediaInBubbleSkip + _reactions->height();
@@ -2708,6 +2737,17 @@ void Message::paintFromName(
 			availableWidth -= skipWidth;
 		}
 	}
+	if (nanoTimeNearName() && availableWidth > 0) {
+		const auto time = nanoNameTime();
+		if (st::msgDateFont->width(time) <= availableWidth) {
+			p.setFont(st::msgDateFont);
+			p.setPen(stm->msgDateFg);
+			p.drawText(
+				availableLeft + st::msgServiceFont->spacew,
+				trect.top() + st::msgNameFont->ascent,
+				time);
+		}
+	}
 	if (badgeWidth) {
 		p.setPen(stm->msgDateFg);
 		if (const auto badge = Get<RightBadge>()) {
@@ -3397,6 +3437,9 @@ PointState Message::pointState(QPoint point) const {
 }
 
 bool Message::displayFromPhoto() const {
+	if (Nano::CordMode()) {
+		return hasFromPhoto() && !isAttachedToPrevious();
+	}
 	return hasFromPhoto() && !isAttachedToNext();
 }
 
@@ -3913,6 +3956,23 @@ void Message::unloadHeavyPart() {
 	if (const auto summaryHeader = Get<SummaryHeader>()) {
 		summaryHeader->unloadHeavyPart();
 	}
+}
+
+bool Message::hidesBottomInfo() const {
+	return Element::hidesBottomInfo()
+		|| (_nanoNoTime && !_bottomInfo.maxWidth());
+}
+
+QString Message::nanoNameTime() const {
+	return Nano::FormatMessageTime(dateTime().time());
+}
+
+bool Message::nanoTimeNearName() const {
+	return Nano::CordMode()
+		&& drawBubble()
+		&& hasFromName()
+		&& !data()->isSponsored()
+		&& !data()->isScheduled();
 }
 
 bool Message::hasFromPhoto() const {
@@ -5446,7 +5506,7 @@ void Message::drawInfo(
 	switch (type) {
 	case InfoDisplayType::Default:
 		infoRight -= st::msgPadding.right() - st::msgDateDelta.x();
-		infoBottom -= st::msgPadding.bottom() - st::msgDateDelta.y();
+		infoBottom -= NanoInfoSkipBottom();
 		p.setPen(stm->msgDateFg);
 	break;
 	case InfoDisplayType::Image:
@@ -5497,7 +5557,7 @@ TextState Message::bottomInfoTextState(
 	switch (type) {
 	case InfoDisplayType::Default:
 		infoRight -= st::msgPadding.right() - st::msgDateDelta.x();
-		infoBottom -= st::msgPadding.bottom() - st::msgDateDelta.y();
+		infoBottom -= NanoInfoSkipBottom();
 		break;
 	case InfoDisplayType::Image:
 	case InfoDisplayType::ImageLeftToRight:
@@ -5841,7 +5901,9 @@ bool Message::hasFromName() const {
 				}
 			}
 			return false;
-		} else if (!peer->isUser() || item->isGuestChatBotMessage()) {
+		} else if (!peer->isUser()
+			|| item->isGuestChatBotMessage()
+			|| Nano::CordMode()) {
 			if (const auto media = this->media()) {
 				return !media->hideFromName();
 			}
@@ -5878,6 +5940,9 @@ bool Message::displayForwardedFrom() const {
 bool Message::hasOutLayout() const {
 	if (context() == Context::WelcomeMessages) {
 		return false;
+	}
+	if (Nano::CordMode() && context() != Context::ShortcutMessages) {
+		return false; // everybody writes from the left
 	}
 	const auto item = data();
 	if (item->history()->peer->isSelf()) {
@@ -6319,6 +6384,10 @@ bool Message::isPinnedContext() const {
 }
 
 void Message::updateMediaInBubbleState() {
+	if (const auto noTime = nanoTimeNearName(); _nanoNoTime != noTime) {
+		_nanoNoTime = noTime;
+		_bottomInfo.update(BottomInfoDataFromMessage(this), width());
+	}
 	const auto item = data();
 	const auto media = this->media();
 
@@ -6580,7 +6649,7 @@ QRect Message::countGeometry() const {
 	const auto outbg = hasOutLayout();
 	const auto useMoreSpace = (delegate()->elementChatMode()
 		== ElementChatMode::Narrow);
-	const auto wideSkip = useMoreSpace
+	const auto wideSkip = (useMoreSpace && !Nano::CordMode())
 		? st::msgMargin.left()
 		: st::msgMargin.right();
 	const auto availableWidth = width()
@@ -6728,7 +6797,7 @@ int Message::resizeContentGetHeight(int newWidth) {
 		|| isCommentsRootView();
 	const auto useMoreSpace = (delegate()->elementChatMode()
 		== ElementChatMode::Narrow);
-	const auto wideSkip = useMoreSpace
+	const auto wideSkip = (useMoreSpace && !Nano::CordMode())
 		? st::msgMargin.left()
 		: st::msgMargin.right();
 	auto contentWidth = newWidth
@@ -6740,7 +6809,8 @@ int Message::resizeContentGetHeight(int newWidth) {
 		}
 	}
 	accumulate_min(contentWidth, maxWidth());
-	_bubbleWidthLimit = (UnlimitedMessageWidth.value() && !mediaDisplayed)
+	_bubbleWidthLimit = ((UnlimitedMessageWidth.value() || Nano::CordMode())
+			&& !mediaDisplayed)
 		? 0x3FFFFFF
 		: std::max({
 			st::msgMaxWidth,

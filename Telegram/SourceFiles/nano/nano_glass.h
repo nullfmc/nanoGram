@@ -17,6 +17,10 @@ namespace Window {
 class SessionController;
 } // namespace Window
 
+namespace Nano {
+enum class Design;
+} // namespace Nano
+
 namespace Nano::Glass {
 
 // Bars and capsules over the chat.
@@ -96,6 +100,6 @@ void PaintLoading(
 // Hides the change under a blurred window with a spinner on top.
 void SwitchDesign(
 	not_null<Window::SessionController*> controller,
-	bool glass);
+	Design design);
 
 } // namespace Nano::Glass

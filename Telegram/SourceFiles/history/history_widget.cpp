@@ -11682,11 +11682,11 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 				QRect(left, top + skip, right - left, height - 2 * skip)));
 			const auto radius = std::min(
 				pill.height() / 2.,
-				double(style::ConvertScale(24)));
+				double(style::ConvertScale(Nano::CordMode() ? 8 : 24)));
 			p.setPen(Qt::NoPen);
 			p.setBrush(st::historyComposePillBg);
 			p.drawRoundedRect(pill, radius, radius);
-			if (_send && !_send->isHidden()) {
+			if (_send && !_send->isHidden() && !Nano::CordMode()) {
 				const auto g = _send->geometry();
 				const auto size = std::min(g.width(), g.height())
 					- 2 * skip;

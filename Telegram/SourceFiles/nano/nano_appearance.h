@@ -93,7 +93,43 @@ void SetNavigationRail(bool enabled);
 // Otherwise the whole app is painted in Material You tones.
 [[nodiscard]] bool GlassMode();
 [[nodiscard]] rpl::producer<bool> GlassModeChanges();
-void SetGlassMode(bool enabled);
+
+// nanoCord: flat rows of messages and calm gray surfaces.
+enum class Design {
+	Material,
+	Glass,
+	Cord,
+};
+[[nodiscard]] Design CurrentDesign();
+[[nodiscard]] bool CordMode();
+void SetDesign(Design design); // GlassModeChanges() fires on every change.
+
+enum class CordTheme {
+	Ash,
+	Dark,
+	Onyx,
+	Light, // The day mode, the others are for the night mode.
+};
+inline constexpr auto kCordThemesCount = 4;
+struct CordColors {
+	QColor lowest; // servers
+	QColor lower; // channels
+	QColor chat;
+	QColor highest; // menus
+	QColor field;
+	QColor text;
+	QColor strong;
+	QColor subtle;
+	QColor muted;
+	QColor link;
+	QColor online;
+	QColor danger;
+	QColor accent;
+};
+[[nodiscard]] CordTheme CurrentCordTheme();
+[[nodiscard]] CordColors CordPalette(CordTheme theme);
+[[nodiscard]] CordColors CordPalette();
+void SetCordTheme(CordTheme theme);
 [[nodiscard]] QImage DesignWallpaper(bool glass, bool dark);
 
 // The default wallpaper follows the accent color.
@@ -110,6 +146,9 @@ void AdjustIncomingBubbles();
 
 // Switches the theme under a fading snapshot of the window.
 void ToggleDarkThemeSmooth(not_null<Window::Controller*> window);
+
+// The sizes of nanoCord, called when the styles are ready.
+void StartCordMetrics();
 
 // Subscriptions that live for the whole app, called once on start.
 void StartAppearance();
