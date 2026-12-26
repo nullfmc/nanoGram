@@ -150,6 +150,8 @@ public:
 	void orderWidgets();
 	void refreshNanoCard();
 	void refreshNanoInfo();
+	void refreshNanoCall();
+	[[nodiscard]] bool nanoCallNeedsBar() const;
 	QPixmap grabForShowAnimation(const Window::SectionSlideParams &params);
 	void checkMainSectionToLayer();
 

@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_panel.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_cord_call.h"
+
 #include "boxes/peers/replace_boost_box.h" // CreateUserpicsWithMoreBadge
 #include "calls/calls_panel_background.h"
 #include "calls/calls_rate_call.h"
@@ -168,7 +171,9 @@ Panel::Panel(not_null<Call*> call)
 	initConferenceInvite();
 	initLayout();
 	initMediaDeviceToggles();
-	showAndActivate();
+	if (!Nano::Cord::TakeCall(call)) {
+		showAndActivate();
+	}
 }
 
 Panel::~Panel() = default;
@@ -411,29 +416,7 @@ void Panel::initControls() {
 		}
 	});
 	_screencast->entity()->setClickedCallback([=] {
-		const auto env = &Core::App().mediaDevices();
-		if (!_call) {
-			return;
-		} else if (!env->desktopCaptureAllowed()) {
-			if (auto box = Group::ScreenSharingPrivacyRequestBox()) {
-				uiShow()->showBox(std::move(box));
-			}
-		} else if (const auto source = env->uniqueDesktopCaptureSource()) {
-			if (!chooseSourceActiveDeviceId().isEmpty()) {
-				chooseSourceStop();
-			} else if (chooseSourceWithAudioSupported()) {
-				const auto sourceId = *source;
-				Group::ShowUniqueCaptureOptions(
-					uiShow(),
-					crl::guard(this, [=](bool audio) {
-						chooseSourceAccepted(sourceId, audio);
-					}));
-			} else {
-				chooseSourceAccepted(*source, false);
-			}
-		} else {
-			Group::Ui::DesktopCapture::ChooseSource(this);
-		}
+		toggleScreencast(uiShow(), window().get());
 	});
 	_camera->setClickedCallback([=] {
 		if (!_call) {
@@ -596,8 +579,39 @@ void Panel::setIncomingSize(QSize size) {
 	showControls();
 }
 
+void Panel::toggleScreencast(
+		std::shared_ptr<Ui::Show> show,
+		not_null<QWidget*> parent) {
+	_screencastParent = parent.get();
+	const auto env = &Core::App().mediaDevices();
+	if (!_call) {
+		return;
+	} else if (!env->desktopCaptureAllowed()) {
+		if (auto box = Group::ScreenSharingPrivacyRequestBox()) {
+			show->showBox(std::move(box));
+		}
+	} else if (const auto source = env->uniqueDesktopCaptureSource()) {
+		if (!chooseSourceActiveDeviceId().isEmpty()) {
+			chooseSourceStop();
+		} else if (chooseSourceWithAudioSupported()) {
+			const auto sourceId = *source;
+			Group::ShowUniqueCaptureOptions(
+				show,
+				crl::guard(this, [=](bool audio) {
+					chooseSourceAccepted(sourceId, audio);
+				}));
+		} else {
+			chooseSourceAccepted(*source, false);
+		}
+	} else {
+		Group::Ui::DesktopCapture::ChooseSource(this);
+	}
+}
+
 QWidget *Panel::chooseSourceParent() {
-	return window().get();
+	return _screencastParent
+		? _screencastParent.data()
+		: window().get();
 }
 
 QString Panel::chooseSourceActiveDeviceId() {
@@ -1066,7 +1080,9 @@ rpl::lifetime &Panel::lifetime() {
 void Panel::initGeometry() {
 	window()->setGeometry(panelGeometry());
 	window()->setMinimumSize({ st::callWidthMin, st::callHeightMin });
-	window()->show();
+	if (!Nano::CordMode()) {
+		window()->show(); // nanoCord decides after everything is ready
+	}
 	updateControlsGeometry();
 
 	_geometryLifetime = window()->geometryValue(

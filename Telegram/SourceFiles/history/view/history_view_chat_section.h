@@ -569,6 +569,9 @@ private:
 	std::shared_ptr<Ui::ChatTheme> _theme;
 	QPointer<ListWidget> _inner;
 	object_ptr<TopBarWidget> _topBar;
+	Ui::RpWidget *_nanoStage = nullptr; // the call in nanoCord
+	bool _nanoStageResizing = false;
+	[[nodiscard]] int nanoStageHeight() const;
 	object_ptr<Ui::PlainShadow> _topBarShadow;
 	object_ptr<Ui::InnerDropdown> _membersDropdown = { nullptr };
 	base::Timer _membersDropdownShowTimer;

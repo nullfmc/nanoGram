@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_instance.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_cord_call.h"
+
 #include "calls/calls_call.h"
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_choose_join_as.h"
@@ -203,6 +206,9 @@ Instance::~Instance() {
 void Instance::startOutgoingCall(
 		not_null<UserData*> user,
 		StartOutgoingCallArgs args) {
+	if (Nano::CordMode()) {
+		args.isConfirmed = true; // rings at once, there is no window to ask in
+	}
 	if (activateCurrentCall()
 		|| (!args.isConfirmed && activateUnconfirmedCall(user))) {
 		return;
@@ -386,14 +392,15 @@ void Instance::showStartWithRtmp(
 
 not_null<Media::Audio::Track*> Instance::ensureSoundLoaded(
 		const QString &key) {
-	const auto i = _tracks.find(key);
+	const auto path = Core::App().settings().getSoundPath(key);
+	const auto i = _tracks.find(path);
 	if (i != end(_tracks)) {
 		return i->second.get();
 	}
 	const auto result = _tracks.emplace(
-		key,
+		path,
 		Media::Audio::Current().createTrack()).first->second.get();
-	result->fillFromFile(Core::App().settings().getSoundPath(key));
+	result->fillFromFile(path);
 	return result;
 }
 
@@ -628,6 +635,19 @@ void Instance::showInfoPanel(not_null<Call*> call) {
 	if (_currentCall.get() == call) {
 		_currentCallPanel->showAndActivate();
 	}
+}
+
+void Instance::toggleCallScreencast(
+		not_null<Call*> call,
+		std::shared_ptr<Ui::Show> show,
+		not_null<QWidget*> parent) {
+	if (_currentCall.get() == call) {
+		_currentCallPanel->toggleScreencast(std::move(show), parent);
+	}
+}
+
+void Instance::playCordSound(const QString &name) {
+	playSoundOnce(u"cord_"_q + name);
 }
 
 void Instance::showInfoPanel(not_null<GroupCall*> call) {
@@ -903,7 +923,10 @@ bool Instance::hasActivePanel(Main::Session *session) const {
 
 bool Instance::activateCurrentCall(const QString &joinHash) {
 	if (inCall()) {
-		_currentCallPanel->showAndActivate();
+		if (_currentCallPanel->isVisible()
+			|| !Nano::Cord::ShowCall(_currentCall.get())) {
+			_currentCallPanel->showAndActivate();
+		}
 		return true;
 	} else if (inGroupCall()) {
 		if (!joinHash.isEmpty()) {

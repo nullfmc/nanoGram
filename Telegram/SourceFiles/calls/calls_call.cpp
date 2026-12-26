@@ -1187,6 +1187,11 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 				handleControllerBarCountChange(count);
 			});
 		},
+		.audioLevelUpdated = [=](float level) {
+			crl::on_main(weak, [=] {
+				_remoteAudioLevels.fire_copy(level);
+			});
+		},
 		.remoteBatteryLevelIsLowUpdated = [=](bool isLow) {
 #ifdef _DEBUG
 //			isLow = true;

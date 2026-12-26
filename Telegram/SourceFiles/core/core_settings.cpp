@@ -1569,6 +1569,16 @@ QString Settings::getSoundPath(const QString &key) const {
 			return path;
 		}
 	}
+	if (key.startsWith(u"cord_"_q)) {
+		return u":/sounds/"_q + key + u".opus"_q;
+	} else if (Nano::CordMode()) {
+		// nanoCord has calmer sounds of its own for calls
+		if (key == u"call_outgoing"_q
+			|| key == u"call_connect"_q
+			|| key == u"call_end"_q) {
+			return u":/sounds/cord_"_q + key.mid(5) + u".opus"_q;
+		}
+	}
 	auto it = _soundOverrides.find(key);
 	if (it != _soundOverrides.end()) {
 		return it->second;

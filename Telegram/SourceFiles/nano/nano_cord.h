@@ -39,6 +39,12 @@ enum class Icon {
 	Pin,
 	Picture,
 	Down,
+	Camera,
+	CameraOff,
+	Screen,
+	More,
+	CallEnd,
+	Signal,
 };
 
 void PaintIcon(QPainter &p, Icon icon, QRectF rect, QColor color);

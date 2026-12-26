@@ -195,6 +195,11 @@ public:
 		return _remoteVideoState.value();
 	}
 
+	// How loud the other side is, only while the audio is coming.
+	[[nodiscard]] rpl::producer<float64> remoteAudioLevels() const {
+		return _remoteAudioLevels.events();
+	}
+
 	enum class RemoteBatteryState {
 		Low,
 		Normal,
@@ -348,6 +353,7 @@ private:
 	rpl::variable<Webrtc::VideoState> _remoteVideoState;
 	rpl::variable<RemoteBatteryState> _remoteBatteryState
 		= RemoteBatteryState::Normal;
+	rpl::event_stream<float64> _remoteAudioLevels;
 	rpl::event_stream<Error> _errors;
 	FinishType _finishAfterRequestingCall = FinishType::None;
 	bool _answerAfterDhConfigReceived = false;

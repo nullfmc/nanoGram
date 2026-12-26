@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "nano/nano_cord.h"
 
 #include "nano/nano_appearance.h"
+#include "nano/nano_cord_call.h"
 #include "nano/nano_options.h"
 #include "nano/nano_sections.h"
 
@@ -90,6 +91,7 @@ struct Place {
 struct State {
 	rpl::variable<Place> place;
 	ChannelsActions actions;
+	int channelsWidth = 0;
 };
 
 [[nodiscard]] std::shared_ptr<State> StateFor(
@@ -202,6 +204,31 @@ struct State {
 	case Icon::Down: return
 		"<path d='M6 9.500l6 6 6-6' fill='none' stroke='#000' stroke-width='2.300'"
 		" stroke-linecap='round' stroke-linejoin='round'/>";
+	case Icon::Camera: return
+		"<rect x='2' y='5.500' width='13.500' height='13' rx='3'/><path d='M17 10.200"
+		"l3.600-2.500c.6-.4 1.400 0 1.400.7v7.200c0 .7-.8 1.100-1.400.7L17 13.800Z'/>";
+	case Icon::CameraOff: return
+		"<path d='M5 5.500h7.800L2 16.300V8.500c0-1.700 1.300-3 3-3ZM15.500 9v6.500c0 1.700"
+		"-1.300 3-3 3H6Z'/><path d='M17 10.200l3.600-2.500c.6-.4 1.400 0 1.400.7v7.200"
+		"c0 .7-.8 1.100-1.400.7L17 13.800Z'/><path d='M3 21 19.500 4.500' fill='none'"
+		" stroke='#000' stroke-width='2' stroke-linecap='round'/>";
+	case Icon::Screen: return
+		"<path fill-rule='evenodd' d='M4.500 3.500h15c1.400 0 2.500 1.100 2.500 2.500v9"
+		"c0 1.400-1.100 2.500-2.500 2.500H13v2h3.500a1 1 0 0 1 0 2h-9a1 1 0 0 1 0-2H11"
+		"v-2H4.500C3.100 17.500 2 16.400 2 15V6c0-1.400 1.100-2.500 2.500-2.500ZM12 6"
+		"l-3.800 3.800 1.400 1.400L11 9.800v4.700h2V9.800l1.400 1.400 1.400-1.400Z'/>";
+	case Icon::More: return
+		"<circle cx='5' cy='12' r='2.100'/><circle cx='12' cy='12' r='2.100'/>"
+		"<circle cx='19' cy='12' r='2.100'/>";
+	case Icon::CallEnd: return
+		"<path d='M12 7.500c-4 0-7.400 1.300-9.700 3.600-.8.8-.9 2-.4 3l1 1.900c.4.8"
+		" 1.300 1.200 2.200 1l2.900-.8c.8-.2 1.400-1 1.400-1.800v-1.900c1.700-.5 3.500-.5"
+		" 5.200 0v1.900c0 .8.6 1.600 1.400 1.800l2.900.8c.9.2 1.800-.2 2.200-1l1-1.900"
+		"c.5-1 .4-2.200-.4-3C19.400 8.800 16 7.500 12 7.500Z'/>";
+	case Icon::Signal: return
+		"<path d='M5 18.500a1.500 1.500 0 1 0 0 .100M4.500 11.500a8 8 0 0 1 8 8M4.500 5"
+		"a14.500 14.500 0 0 1 14.500 14.500' fill='none' stroke='#000'"
+		" stroke-width='2.600' stroke-linecap='round'/>";
 	}
 	Unexpected("Icon in Nano::Cord::IconBody.");
 }
@@ -320,6 +347,18 @@ void PaintOnline(QPainter &p, QRect userpic, bool online, QColor border) {
 constexpr auto kPanelHeight = 56;
 constexpr auto kPanelSkip = 8;
 
+// Grows over the panel while a call goes on.
+constexpr auto kVoiceHeight = 52;
+
+[[nodiscard]] Calls::Call *VoiceCall() {
+	const auto call = Core::App().calls().currentCall();
+	return (call && !call->isIncomingWaiting()) ? call : nullptr;
+}
+
+[[nodiscard]] int VoiceHeight() {
+	return VoiceCall() ? Px(kVoiceHeight) : 0;
+}
+
 [[nodiscard]] QRect PanelRect(int fullWidth, int height) {
 	return QRect(
 		Px(kPanelSkip),
@@ -335,7 +374,8 @@ public:
 	, _controller(controller)
 	, _state(StateFor(controller))
 	, _refresh([=] { refresh(); })
-	, _online([=] { update(); }) {
+	, _online([=] { update(); })
+	, _second([=] { update(); }) {
 		setMouseTracking(true);
 		setAttribute(Qt::WA_OpaquePaintEvent);
 
@@ -374,6 +414,22 @@ public:
 			update();
 		}, lifetime());
 		_online.callEach(kOnlineRefresh);
+		Core::App().calls().currentCallValue(
+		) | rpl::on_next([=](Calls::Call *call) {
+			_callLifetime.destroy();
+			if (call) {
+				_second.callEach(crl::time(500));
+				rpl::merge(
+					call->stateValue() | rpl::to_empty,
+					call->mutedValue() | rpl::to_empty
+				) | rpl::on_next([=] {
+					_refresh.callOnce(0);
+				}, _callLifetime);
+			} else {
+				_second.cancel();
+			}
+			_refresh.callOnce(0);
+		}, lifetime());
 	}
 
 protected:
@@ -429,6 +485,8 @@ protected:
 private:
 	base::Timer _refresh;
 	base::Timer _online;
+	base::Timer _second;
+	rpl::lifetime _callLifetime;
 
 };
 
@@ -509,7 +567,10 @@ private:
 			0,
 			0,
 			width(),
-			height() - Px(kPanelHeight) - 2 * Px(kPanelSkip));
+			height()
+				- Px(kPanelHeight)
+				- 2 * Px(kPanelSkip)
+				- VoiceHeight());
 	}
 	[[nodiscard]] int contentHeight() const override {
 		auto result = Px(8);
@@ -622,6 +683,11 @@ private:
 			Px(kPanelSkip + 8 + 32 + 10),
 			panel.y(),
 			Px(72 + 180));
+		PaintVoice(
+			p,
+			Px(kPanelSkip + 10),
+			panel.y(),
+			voiceRight(_state->channelsWidth));
 	}
 
 	void paintItem(
@@ -914,22 +980,80 @@ public:
 				right - left));
 	}
 
+	[[nodiscard]] static int voiceRight(int channels) {
+		return Px(72) + channels - Px(kPanelSkip + 8 + 32 + 6);
+	}
+
 	static void PaintPanelBackground(QPainter &p, QRect rect, int left) {
 		auto hq = PainterHighQualityEnabler(p);
 		// the panel goes over the edge of the column
-		const auto panel = left
+		const auto voice = VoiceHeight();
+		const auto panel = (left
 			? QRect(
 				-left,
 				PanelRect(1, rect.height()).y(),
 				left + rect.width() - Px(kPanelSkip),
 				Px(kPanelHeight))
-			: PanelRect(rect.width() + Px(300), rect.height());
+			: PanelRect(rect.width() + Px(300), rect.height())
+		).marginsAdded({ 0, voice, 0, 0 });
 		p.setPen(QPen(Over(36), 1.));
 		p.setBrush(PanelColor());
 		p.drawRoundedRect(
 			QRectF(panel).adjusted(.5, .5, -.5, -.5),
 			Px(8),
 			Px(8));
+		if (voice) {
+			p.fillRect(
+				panel.x() + 1,
+				panel.y() + voice,
+				panel.width() - 2,
+				1,
+				Over(36));
+		}
+	}
+
+	// also painted by both columns
+	static void PaintVoice(QPainter &p, int left, int panelTop, int right) {
+		const auto call = VoiceCall();
+		if (!call) {
+			return;
+		}
+		const auto c = CordPalette();
+		const auto &font = st::semiboldFont;
+		const auto smaller = style::font(Px(12), 0, 0);
+		const auto top = panelTop - VoiceHeight();
+		const auto established = (call->state()
+			== Calls::Call::State::Established);
+		const auto color = established ? c.online : QColor(0xf0, 0xb2, 0x32);
+		const auto icon = Px(18);
+		auto y = top + (Px(kVoiceHeight) - font->height - smaller->height) / 2;
+		PaintIcon(
+			p,
+			Icon::Signal,
+			QRectF(left, y + (font->height - icon) / 2., icon, icon),
+			color);
+		const auto text = left + icon + Px(6);
+		p.setPen(color);
+		p.setFont(font);
+		p.drawText(
+			text,
+			y + font->ascent,
+			font->elided(
+				(established
+					? Text("Голосовая связь подключена", "Voice Connected")
+					: CallStatus(call)),
+				right - text));
+		y += font->height;
+		p.setPen(c.muted);
+		p.setFont(smaller);
+		p.drawText(
+			left,
+			y + smaller->ascent,
+			smaller->elided(
+				(established
+					? (call->user()->name() + u" · "_q + CallStatus(call))
+					: call->user()->name()),
+				right - left));
 	}
 
 private:
@@ -949,6 +1073,9 @@ public:
 		ChannelsActions actions)
 	: Base(parent, controller) {
 		_state->actions = std::move(actions);
+		widthValue() | rpl::on_next([=](int width) {
+			_state->channelsWidth = width;
+		}, lifetime());
 		refresh();
 	}
 
@@ -976,6 +1103,8 @@ private:
 		Mic,
 		Sound,
 		Settings,
+		HangUp,
+		Voice,
 	};
 
 	[[nodiscard]] int itemHeight(const Item &item) const {
@@ -996,7 +1125,11 @@ private:
 			0,
 			top,
 			width(),
-			height() - top - Px(kPanelHeight) - 2 * Px(kPanelSkip));
+			height()
+				- top
+				- Px(kPanelHeight)
+				- 2 * Px(kPanelSkip)
+				- VoiceHeight());
 	}
 	[[nodiscard]] int contentHeight() const override {
 		auto result = Px(16);
@@ -1403,6 +1536,20 @@ private:
 
 	[[nodiscard]] QRect panelButton(Panel button) const {
 		const auto size = Px(32);
+		const auto top = PanelRect(1, height()).y();
+		if (button == Panel::HangUp) {
+			return QRect(
+				width() - Px(kPanelSkip) - Px(8) - size,
+				top - Px(kVoiceHeight) + (Px(kVoiceHeight) - size) / 2,
+				size,
+				size);
+		} else if (button == Panel::Voice) {
+			return QRect(
+				0,
+				top - Px(kVoiceHeight),
+				width() - Px(kPanelSkip),
+				Px(kVoiceHeight));
+		}
 		const auto index = (button == Panel::Settings)
 			? 0
 			: (button == Panel::Sound)
@@ -1431,6 +1578,11 @@ private:
 			PanelRect(1, height()).y(),
 			available);
 		p.setClipping(false);
+		Servers::PaintVoice(
+			p,
+			Px(kPanelSkip + 10) - Px(72),
+			PanelRect(1, height()).y(),
+			Servers::voiceRight(width()) - Px(72));
 
 		const auto sound = Core::App().settings().soundNotify();
 		const auto muted = Muted();
@@ -1458,6 +1610,9 @@ private:
 			sound ? Icon::Headphones : Icon::HeadphonesOff,
 			!sound);
 		paint(Panel::Settings, Icon::Gear, false);
+		if (VoiceCall()) {
+			paint(Panel::HangUp, Icon::CallEnd, false);
+		}
 	}
 
 	[[nodiscard]] int itemAt(QPoint point) const {
@@ -1482,6 +1637,13 @@ private:
 		}) {
 			if (panelButton(button).contains(point)) {
 				return button;
+			}
+		}
+		if (VoiceCall()) {
+			for (const auto button : { Panel::HangUp, Panel::Voice }) {
+				if (panelButton(button).contains(point)) {
+					return button;
+				}
 			}
 		}
 		return Panel::None;
@@ -1526,16 +1688,31 @@ private:
 			return;
 		}
 		switch (panelAt(e->pos())) {
+		case Panel::HangUp:
+			if (const auto call = VoiceCall()) {
+				call->hangup();
+			}
+			return;
+		case Panel::Voice:
+			if (const auto call = VoiceCall()) {
+				if (!ShowCall(call)) {
+					Core::App().calls().showInfoPanel(call);
+				}
+			}
+			return;
 		case Panel::Settings: _controller->showSettings(); return;
 		case Panel::Sound: {
 			auto &settings = Core::App().settings();
 			settings.setSoundNotify(!settings.soundNotify());
+			Core::App().calls().playCordSound(settings.soundNotify()
+				? u"undeafen"_q
+				: u"deafen"_q);
 			Core::App().saveSettingsDelayed();
 			update();
 		} return;
 		case Panel::Mic:
 			if (const auto call = Core::App().calls().currentCall()) {
-				call->setMuted(!call->muted());
+				ToggleCallMuted(call);
 				update();
 			} else {
 				_controller->showSettings(::Settings::CallsId());

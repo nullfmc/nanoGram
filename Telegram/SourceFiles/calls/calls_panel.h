@@ -89,6 +89,9 @@ public:
 
 	void showAndActivate();
 	void minimize();
+	void toggleScreencast(
+		std::shared_ptr<Ui::Show> show,
+		not_null<QWidget*> parent);
 	void toggleFullScreen();
 	void replaceCall(not_null<Call*> call);
 	void savePanelGeometry();
@@ -182,6 +185,7 @@ private:
 	[[nodiscard]] QRect outgoingFrameGeometry() const;
 
 	Call *_call = nullptr;
+	QPointer<QWidget> _screencastParent;
 	not_null<UserData*> _user;
 
 	std::shared_ptr<Window> _window;

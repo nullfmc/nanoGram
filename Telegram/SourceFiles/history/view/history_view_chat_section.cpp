@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_chat_section.h"
 
 #include "nano/nano_appearance.h"
+#include "nano/nano_cord_call.h"
 #include "nano/nano_glass.h"
 
 #include "history/admin_log/history_admin_log_section.h"
@@ -498,6 +499,17 @@ ChatWidget::ChatWidget(
 	}
 
 	refreshTopBarActiveChat();
+
+	if (const auto user = _history->peer->asUser()
+		; user && (mode() == Mode::History)) {
+		_nanoStage = Nano::Cord::CreateCallStage(this, controller, user);
+		_nanoStage->show();
+		_nanoStage->heightValue() | rpl::skip(1) | rpl::on_next([=] {
+			if (!_nanoStageResizing) {
+				updateControlsGeometry();
+			}
+		}, _nanoStage->lifetime());
+	}
 
 	_topBar->move(0, 0);
 	_topBar->resizeToWidth(width());
@@ -1169,6 +1181,9 @@ void ChatWidget::orderWidgets() {
 	}
 	if (_subsectionTabs) {
 		_subsectionTabs->raise();
+	}
+	if (_nanoStage) {
+		_nanoStage->raise();
 	}
 	_topBar->raise();
 	_topBarShadow->raise();
@@ -4579,6 +4594,10 @@ void ChatWidget::recountChatWidth() {
 	controller()->adaptive().setChatLayout(layout);
 }
 
+int ChatWidget::nanoStageHeight() const {
+	return _nanoStage ? _nanoStage->height() : 0;
+}
+
 void ChatWidget::updateControlsGeometry() {
 	const auto contentWidth = width();
 
@@ -4600,7 +4619,14 @@ void ChatWidget::updateControlsGeometry() {
 		? _subsectionTabs->bottomSkip()
 		: 0;
 	const auto innerWidth = contentWidth - tabsLeftSkip;
-	const auto subsectionTabsTop = _topBar->bottomNoMargins();
+	if (_nanoStage) {
+		_nanoStageResizing = true;
+		_nanoStage->resizeToWidth(contentWidth);
+		_nanoStage->moveToLeft(0, _topBar->bottomNoMargins());
+		_nanoStageResizing = false;
+	}
+	const auto subsectionTabsTop = _topBar->bottomNoMargins()
+		+ nanoStageHeight();
 	const auto topControlsTop = subsectionTabsTop
 		+ (_subsectionTabs ? _subsectionTabs->topSkip() : 0);
 	_topControls->move(tabsLeftSkip, topControlsTop);
@@ -4703,7 +4729,8 @@ void ChatWidget::updateSubsectionTabsGeometry() {
 	if (!_subsectionTabs) {
 		return;
 	}
-	const auto subsectionTabsTop = _topBar->bottomNoMargins();
+	const auto subsectionTabsTop = _topBar->bottomNoMargins()
+		+ nanoStageHeight();
 	const auto scrollBottom = _scroll->y() + _scroll->height();
 	const auto areaHeight = scrollBottom
 		+ _subsectionTabs->bottomSkip()

@@ -2925,9 +2925,15 @@ void ComposeControls::init() {
 		}, plus->lifetime());
 		plus->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(plus);
-			p.fillRect(plus->rect(), st::historyComposePillBg);
-			auto hq = PainterHighQualityEnabler(p);
 			const auto size = style::ConvertScale(22);
+			const auto cover = style::ConvertScale(30);
+			p.fillRect(
+				(plus->width() - cover) / 2,
+				(plus->height() - cover) / 2,
+				cover,
+				cover,
+				st::historyComposePillBg);
+			auto hq = PainterHighQualityEnabler(p);
 			const auto icon = style::ConvertScale(16);
 			const auto colors = Nano::CordPalette();
 			p.setPen(Qt::NoPen);

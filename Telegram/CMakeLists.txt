@@ -1765,6 +1765,8 @@ PRIVATE
     nano/nano_badges.cpp
     nano/nano_cord.cpp
     nano/nano_cord.h
+    nano/nano_cord_call.cpp
+    nano/nano_cord_call.h
     nano/nano_badges.h
     nano/nano_glass.cpp
     nano/nano_glass.h

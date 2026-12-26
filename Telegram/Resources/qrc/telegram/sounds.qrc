@@ -6,6 +6,17 @@
     <file alias="call_end.mp3">../../sounds/call_end.mp3</file>
     <file alias="call_incoming.mp3">../../sounds/call_incoming.mp3</file>
     <file alias="nano_ringtone.opus">../../sounds/nano_ringtone.opus</file>
+    <file alias="cord_outgoing.opus">../../sounds/cord_outgoing.opus</file>
+    <file alias="cord_connect.opus">../../sounds/cord_connect.opus</file>
+    <file alias="cord_end.opus">../../sounds/cord_end.opus</file>
+    <file alias="cord_deafen.opus">../../sounds/cord_deafen.opus</file>
+    <file alias="cord_undeafen.opus">../../sounds/cord_undeafen.opus</file>
+    <file alias="cord_stream_on.opus">../../sounds/cord_stream_on.opus</file>
+    <file alias="cord_stream_off.opus">../../sounds/cord_stream_off.opus</file>
+    <file alias="cord_camera_on.opus">../../sounds/cord_camera_on.opus</file>
+    <file alias="cord_camera_off.opus">../../sounds/cord_camera_off.opus</file>
+    <file alias="cord_mute.opus">../../sounds/cord_mute.opus</file>
+    <file alias="cord_unmute.opus">../../sounds/cord_unmute.opus</file>
     <file alias="call_outgoing.mp3">../../sounds/call_outgoing.mp3</file>
     <file alias="group_call_start.mp3">../../sounds/group_call_start.mp3</file>
     <file alias="group_call_connect.mp3">../../sounds/group_call_connect.mp3</file>

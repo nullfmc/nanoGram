@@ -306,9 +306,13 @@ MainWidget::MainWidget(
 		}
 		updateWindowAdaptiveLayout();
 		updateControlsGeometry();
+		refreshNanoCall();
 	}, lifetime());
 	_controller->activeChatValue() | rpl::on_next([=] {
-		crl::on_main(this, [=] { refreshNanoInfo(); });
+		crl::on_main(this, [=] {
+			refreshNanoInfo();
+			refreshNanoCall();
+		});
 	}, lifetime());
 	if (_dialogs) {
 		_dialogs->shownValue() | rpl::on_next([=] {
@@ -1063,7 +1067,7 @@ void MainWidget::setCurrentCall(Calls::Call *call) {
 		call->stateValue(
 		) | rpl::on_next([=](Calls::Call::State state) {
 			using State = Calls::Call::State;
-			if (state != State::Established) {
+			if (state != State::Established || !nanoCallNeedsBar()) {
 				destroyCallTopBar();
 			} else if (!_callTopBar) {
 				createCallTopBar(call, nullptr);
@@ -1071,6 +1075,26 @@ void MainWidget::setCurrentCall(Calls::Call *call) {
 		}, _currentCallLifetime);
 	} else {
 		destroyCallTopBar();
+	}
+}
+
+// nanoGram: in nanoCord the call is in its chat and over the name on the left.
+bool MainWidget::nanoCallNeedsBar() const {
+	return !Nano::CordMode()
+		|| (isOneColumn()
+			&& (!_currentCall
+				|| (_controller->activeChatCurrent().peer()
+					!= _currentCall->user())));
+}
+
+void MainWidget::refreshNanoCall() {
+	if (!_currentCall
+		|| (_currentCall->state() != Calls::Call::State::Established)) {
+		return;
+	} else if (!nanoCallNeedsBar()) {
+		destroyCallTopBar();
+	} else if (!_callTopBar) {
+		createCallTopBar(_currentCall.get(), nullptr);
 	}
 }
 
@@ -1135,7 +1159,9 @@ void MainWidget::destroyCallTopBar() {
 }
 
 void MainWidget::callTopBarHeightUpdated(int callTopBarHeight) {
-	if (!callTopBarHeight && !_currentCall && !_currentGroupCall) {
+	if (!callTopBarHeight
+		&& ((!_currentCall && !_currentGroupCall)
+			|| (_currentCall && !nanoCallNeedsBar()))) {
 		_callTopBar.destroyDelayed();
 	}
 	if (callTopBarHeight != _callTopBarHeight) {
@@ -2699,6 +2725,8 @@ void MainWidget::showAll() {
 	}
 	updateControlsGeometry();
 	floatPlayerCheckVisibility();
+	refreshNanoInfo();
+	refreshNanoCall();
 
 	_controller->widget()->checkActivation();
 }
