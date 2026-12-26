@@ -1692,6 +1692,7 @@ void Panel::chooseShareScreenSource() {
 	if (_call->emitShareScreenError()) {
 		return;
 	}
+	const auto mainWindow = (_screencastShow != nullptr);
 	const auto show = _screencastShow
 		? _screencastShow
 		: std::shared_ptr<::Ui::Show>(uiShow());
@@ -1710,7 +1711,8 @@ void Panel::chooseShareScreenSource() {
 					show,
 					crl::guard(this, [=](bool audio) {
 						chooseSourceAccepted(sourceId, audio);
-					}));
+					}),
+					mainWindow);
 			} else {
 				chooseSourceAccepted(*source, false);
 			}

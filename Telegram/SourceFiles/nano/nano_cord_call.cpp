@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
+#include <QtGui/QScreen>
 #include <QtGui/QWindow>
 
 namespace Nano::Cord {
@@ -1158,6 +1159,10 @@ public:
 			setAttribute(Qt::WA_ShowWithoutActivating);
 			setWindowTitle(Text("Входящий звонок", "Incoming call"));
 			setFixedSize(size());
+			if (const auto screen = controller->widget()->screen()) {
+				const auto area = screen->availableGeometry();
+				move(area.center() - rect().center());
+			}
 		} else {
 			parent->installEventFilter(this);
 			center();

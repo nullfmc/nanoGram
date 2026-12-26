@@ -81,7 +81,8 @@ object_ptr<Ui::GenericBox> ScreenSharingPrivacyRequestBox() {
 
 void ShowUniqueCaptureOptions(
 		std::shared_ptr<Ui::Show> show,
-		Fn<void(bool withAudio)> done) {
+		Fn<void(bool withAudio)> done,
+		bool mainWindow) {
 	show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_group_call_sharing_screen_options());
 		const auto withAudio = box->addRow(
@@ -89,7 +90,9 @@ void ShowUniqueCaptureOptions(
 				box,
 				tr::lng_group_call_screen_share_audio(tr::now),
 				false,
-				st::groupCallCheckbox));
+				(mainWindow
+					? st::defaultBoxCheckbox
+					: st::groupCallCheckbox)));
 		box->addButton(
 			tr::lng_group_call_choose_source(),
 			[=] {

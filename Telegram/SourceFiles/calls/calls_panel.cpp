@@ -599,7 +599,8 @@ void Panel::toggleScreencast(
 				show,
 				crl::guard(this, [=](bool audio) {
 					chooseSourceAccepted(sourceId, audio);
-				}));
+				}),
+				(parent.get() != window().get()));
 		} else {
 			chooseSourceAccepted(*source, false);
 		}

@@ -165,7 +165,8 @@ using StickedTooltips = base::flags<StickedTooltip>;
 
 void ShowUniqueCaptureOptions(
 	std::shared_ptr<Ui::Show> show,
-	Fn<void(bool withAudio)> done);
+	Fn<void(bool withAudio)> done,
+	bool mainWindow = false); // The box is not in the dark call window.
 
 [[nodiscard]] object_ptr<Ui::RpWidget> MakeRoundActiveLogo(
 	not_null<QWidget*> parent,
