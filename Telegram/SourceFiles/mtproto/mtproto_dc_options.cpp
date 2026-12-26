@@ -744,6 +744,17 @@ void DcOptions::computeCdnDcIds() {
 	}
 }
 
+bool DcOptions::replacePublicKey(const QByteArray &pem) {
+	auto parsed = RSAPublicKey(bytes::make_span(pem));
+	if (!parsed.valid()) {
+		return false;
+	}
+	WriteLocker lock(this);
+	_publicKeys.clear();
+	_publicKeys.emplace(parsed.fingerprint(), std::move(parsed));
+	return true;
+}
+
 bool DcOptions::loadFromFile(const QString &path) {
 	QVector<MTPDcOption> options;
 

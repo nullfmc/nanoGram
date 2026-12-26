@@ -17,6 +17,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "mtproto/mtproto_dc_options.h"
+#include "mtproto/mtp_instance.h"
 
 namespace Nano {
 
@@ -52,6 +54,20 @@ void StartDemo(not_null<Main::Account*> account) {
 			return;
 		}
 		filters.push_back(filter);
+	}
+
+	// A test server on this computer: "endpoints" file and its public key.
+	const auto endpoints = qEnvironmentVariable("NANOGRAM_DEMO_ENDPOINTS");
+	auto key = QFile(qEnvironmentVariable("NANOGRAM_DEMO_KEY"));
+	if (!endpoints.isEmpty()) {
+		auto &options = account->mtp().dcOptions();
+		if (!key.open(QIODevice::ReadOnly)
+			|| !options.replacePublicKey(key.readAll())
+			|| !options.loadFromFile(endpoints)) {
+			LOG(("nanoGram Demo: bad test server."));
+			return;
+		}
+		account->mtp().restart();
 	}
 
 	const auto &data = lists.c_messages_dialogs();

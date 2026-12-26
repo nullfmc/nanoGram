@@ -113,6 +113,7 @@ public:
 
 	// Debug feature for now.
 	bool loadFromFile(const QString &path);
+	bool replacePublicKey(const QByteArray &pem); // For the local test server.
 	bool writeToFile(const QString &path) const;
 
 private:
