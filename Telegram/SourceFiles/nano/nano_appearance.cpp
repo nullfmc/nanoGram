@@ -1232,6 +1232,9 @@ void AdjustIncomingBubbles() {
 	// a secondary tone of the accent, own bubbles stay saturated
 	set("msgInBg", dark ? 0.22 : 0.16);
 	set("msgInBgSelected", dark ? 0.32 : 0.26);
+	// the default tone is lost on such a bubble
+	set("msgWaveformInInactive", dark ? 0.8 : 0.46);
+	set("msgWaveformInInactiveSelected", dark ? 0.86 : 0.54);
 	ApplyPluginColors();
 }
 
