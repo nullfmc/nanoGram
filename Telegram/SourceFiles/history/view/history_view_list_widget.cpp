@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_list_widget.h"
 
 #include "nano/nano_appearance.h"
+#include "history/view/history_view_reply.h"
 #include "history/view/history_view_about_view.h"
 #include "base/unixtime.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -410,7 +411,11 @@ void ListWidget::enumerateUserpics(Method method) {
 		if (Nano::CordMode()) {
 			// the photo stays near the name, on top of the pack
 			return !view->displayFromPhoto()
-				|| method(view, itemtop + view->marginTop());
+				|| method(view, itemtop
+					+ view->marginTop()
+					+ (view->Has<HistoryView::Reply>()
+						? view->Get<HistoryView::Reply>()->height()
+						: 0));
 		}
 
 		if (lowestAttachedItemTop < 0 && view->isAttachedToNext()) {

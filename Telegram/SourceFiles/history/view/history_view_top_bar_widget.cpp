@@ -271,6 +271,21 @@ TopBarWidget::TopBarWidget(
 	_menuToggle->setAccessibleName(tr::lng_chat_menu(tr::now));
 	_back->setAccessibleName(tr::lng_go_back(tr::now));
 	_cancelChoose->setAccessibleName(tr::lng_cancel(tr::now));
+
+	Nano::GlassModeChanges() | rpl::on_next([=] {
+		// the header has another height in the nanoCord design
+		const auto apply = [](auto &button, const style::IconButton &st) {
+			button->resize(button->width(), st.height);
+		};
+		apply(_search, st::topBarSearch);
+		apply(_call, st::topBarCall);
+		apply(_groupCall, st::topBarGroupCall);
+		apply(_infoToggle, st::topBarInfo);
+		apply(_menuToggle, st::topBarMenuToggle);
+		refreshInfoButton();
+		resize(width(), st::topBarHeight);
+		updateControlsGeometry();
+	}, lifetime());
 }
 
 TopBarWidget::~TopBarWidget() = default;
@@ -621,6 +636,29 @@ void TopBarWidget::paintTopBar(Painter &p) {
 		- nameleft
 		- st::topBarNameRightPadding;
 	auto statuswidth = namewidth;
+	const auto cord = Nano::CordMode();
+	if (cord) {
+		// one line: the name, a thin separator and the status
+		nametop = (st::topBarHeight - st::semiboldFont->height) / 2;
+		statustop = (st::topBarHeight - st::dialogsTextFont->height) / 2;
+	}
+	const auto cordStatus = [&](int nameFullWidth) {
+		if (!cord) {
+			return;
+		}
+		const auto skip = style::ConvertScale(12);
+		const auto shift = std::min(nameFullWidth, namewidth) + skip;
+		p.fillRect(
+			nameleft + shift,
+			(st::topBarHeight - style::ConvertScale(20)) / 2,
+			st::lineWidth,
+			style::ConvertScale(20),
+			st::shadowFg);
+		statusleft = nameleft + shift + skip;
+		statuswidth = std::max(
+			width() - _rightTaken - statusleft - skip,
+			0);
+	};
 
 	if (_chooseForReportReason) {
 		const auto text = _chooseForReportReason->optionText;
@@ -652,19 +690,20 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			nameleft,
 			nametop,
 			namewidth);
+		cordStatus(topic->chatListNameText().maxWidth());
 
 		p.setFont(st::dialogsTextFont);
-		if (!paintConnectingState(p, nameleft, statustop, width())
+		if (!paintConnectingState(p, statusleft, statustop, width())
 			&& !paintSendAction(
 				p,
-				nameleft,
+				statusleft,
 				statustop,
-				namewidth,
+				statuswidth,
 				width(),
 				st::historyStatusFgTyping,
 				now)) {
 			p.setPen(st::historyStatusFg);
-			p.drawTextLeft(nameleft, statustop, width(), _customTitleText);
+			p.drawTextLeft(statusleft, statustop, width(), _customTitleText);
 		}
 	} else if (folder
 		|| (peer
@@ -777,6 +816,7 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			.availableWidth = namewidth,
 			.elisionLines = 1,
 		});
+		cordStatus(_title.maxWidth() + badgeWidth);
 
 		p.setFont(st::dialogsTextFont);
 		if (!paintConnectingState(p, statusleft, statustop, width())

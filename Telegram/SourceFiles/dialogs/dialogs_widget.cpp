@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "nano/nano_appearance.h"
 #include "nano/nano_glass.h"
+#include "nano/nano_cord.h"
 #include "nano/nano_options.h"
 #include "nano/nano_sections.h"
 
@@ -1523,6 +1524,7 @@ void Widget::setupNanoGlass() {
 		}
 	};
 	refresh(Nano::GlassMode());
+	refreshNanoCord();
 
 	// the centered placeholder of the search
 	const auto hint = Ui::CreateChild<Ui::RpWidget>(_search->parentWidget());
@@ -1586,6 +1588,7 @@ void Widget::setupNanoGlass() {
 
 	Nano::GlassModeChanges() | rpl::on_next([=](bool glass) {
 		refresh(glass);
+		refreshNanoCord();
 		_mainMenu.toggle->setVisible(!glass && !controller()->filtersWidth());
 		_mainMenu.under->setVisible(!glass && !controller()->filtersWidth());
 		updateControlsGeometry();
@@ -1598,6 +1601,39 @@ void Widget::setupNanoGlass() {
 				>= style::ConvertScale(200));
 		}
 	}, lifetime());
+}
+
+// nanoGram: the chat list looks like the channels of a server. The usual
+// list stays below, it is shown for the search and for the archive.
+void Widget::refreshNanoCord() {
+	if (_layout != Layout::Main || !controller()->windowId().primary()) {
+		return;
+	} else if (!Nano::CordMode()) {
+		delete base::take(_nanoCord);
+		return;
+	} else if (!_nanoCord) {
+		_nanoCord = Nano::Cord::CreateChannels(this, controller(), {
+			.search = [=] {
+				_search->setFocus();
+				refreshNanoCord();
+			},
+			.compose = [=] {
+				if (_nanoFab) {
+					_nanoFab->clicked({}, Qt::LeftButton);
+				}
+			},
+		});
+	}
+	const auto shown = !searchActive()
+		&& _searchState.query.isEmpty()
+		&& !_searchState.inChat
+		&& !_openedFolder
+		&& !_showAnimation;
+	_nanoCord->setGeometry(rect());
+	_nanoCord->setVisible(shown);
+	if (shown) {
+		_nanoCord->raise();
+	}
 }
 
 // nanoGram: Material 3 extended FAB "new chat" over the chat list.
@@ -2094,6 +2130,7 @@ void Widget::updateControlsVisibility(bool fast) {
 		setInnerFocus();
 	}
 	updateLockUnlockPosition();
+	refreshNanoCord();
 }
 
 void Widget::updateLockUnlockPosition() {
@@ -2205,6 +2242,7 @@ void Widget::processSearchFocusChange() {
 	updateCancelSearch();
 	updateForceDisplayWide();
 	updateSuggestions(anim::type::normal);
+	refreshNanoCord();
 }
 
 bool Widget::searchActive() const {
@@ -4482,6 +4520,7 @@ bool Widget::applySearchState(SearchState state) {
 	}
 	updateForceDisplayWide();
 	applySearchUpdate();
+	refreshNanoCord();
 	return true;
 }
 
@@ -4962,6 +5001,7 @@ void Widget::updateControlsGeometry() {
 		const auto line = st::lineWidth;
 		_childListShadow->setGeometry(childx - line, 0, line, childh);
 	}
+	refreshNanoCord();
 }
 
 RowDescriptor Widget::resolveChatNext(RowDescriptor from) const {

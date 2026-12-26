@@ -123,6 +123,13 @@ public:
 		const FullReplyTo &replyTo);
 
 private:
+	void paintCord(
+		Painter &p,
+		not_null<const Element*> view,
+		const Ui::ChatPaintContext &context,
+		int x,
+		int y) const;
+
 	[[nodiscard]] bool hasBackgroundEmoji() const;
 	[[nodiscard]] int nameIconsSkip() const;
 	[[nodiscard]] int previewSkip() const;

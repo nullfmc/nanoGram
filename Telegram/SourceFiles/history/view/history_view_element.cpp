@@ -793,7 +793,7 @@ void UnreadBar::paint(
 		const auto side = st::msgMargin.left();
 		const auto middle = y + marginTop() + (height() - marginTop()) / 2;
 		const auto left = w - side - width;
-		p.fillRect(side, middle, left - 2 * side, st::lineWidth, color);
+		p.fillRect(side, middle, left - 2 * side, 2 * st::lineWidth, color);
 		p.setFont(font);
 		p.setPen(color);
 		p.drawText(
@@ -2447,6 +2447,9 @@ bool Element::computeIsAttachToPrevious(not_null<Element*> previous) {
 				|| !item->from()->isChannel());
 	};
 	const auto item = data();
+	if (Nano::CordMode() && item->Has<HistoryMessageReply>()) {
+		return false; // the replied message is above the name
+	}
 	if (!Has<DateBadge>()
 		&& !Has<UnreadBar>()
 		&& !Has<ServicePreMessage>()

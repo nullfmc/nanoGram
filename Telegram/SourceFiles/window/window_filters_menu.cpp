@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_filters_menu.h"
 
 #include "nano/nano_appearance.h"
+#include "nano/nano_cord.h"
 #include "nano/nano_options.h"
 #include "nano/nano_sections.h"
 #include "boxes/contacts_box.h"
@@ -341,6 +342,15 @@ void FiltersMenu::setup() {
 		}
 		refresh();
 	}, _outer.lifetime());
+
+	if (Nano::CordMode()) {
+		const auto servers = Nano::Cord::CreateServers(&_outer, _session);
+		_outer.sizeValue() | rpl::on_next([=](QSize size) {
+			servers->setGeometry(QRect(QPoint(), size));
+			servers->raise();
+		}, servers->lifetime());
+		servers->show();
+	}
 }
 
 void FiltersMenu::setupDragAndDrop() {

@@ -149,6 +149,7 @@ public:
 	bool showBackFromStack(const SectionShow &params);
 	void orderWidgets();
 	void refreshNanoCard();
+	void refreshNanoInfo();
 	QPixmap grabForShowAnimation(const Window::SectionSlideParams &params);
 	void checkMainSectionToLayer();
 
@@ -359,6 +360,8 @@ private:
 
 	const base::unique_qptr<Ui::PlainShadow> _sideShadow;
 	Ui::RpWidget *_nanoCardFrame = nullptr; // nanoGram: Liquid Glass
+	Ui::RpWidget *_nanoInfo = nullptr;
+	PeerData *_nanoInfoFull = nullptr;
 	object_ptr<Ui::PlainShadow> _thirdShadow = { nullptr };
 	object_ptr<Ui::ResizeArea> _firstColumnResizeArea = { nullptr };
 	object_ptr<Ui::ResizeArea> _thirdColumnResizeArea = { nullptr };

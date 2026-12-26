@@ -1834,7 +1834,11 @@ SessionController::SessionController(
 	}, lifetime());
 
 	const auto processFiltersMenu = [this] {
-		if (Nano::GlassMode()) {
+		if (Nano::CordMode()) {
+			// folders, groups and channels are in the column of servers
+			content()->toggleFiltersMenu(false);
+			toggleFiltersMenu(enoughSpaceForFilters());
+		} else if (Nano::GlassMode()) {
 			// the tab bar below the chats replaces the rail
 			content()->toggleFiltersMenu(
 				SessionNavigation::session().data().chatsFilters().has());
@@ -1855,6 +1859,7 @@ SessionController::SessionController(
 		}
 	};
 	Nano::GlassModeChanges() | rpl::on_next([=] {
+		toggleFiltersMenu(false); // every design has its own one
 		processFiltersMenu();
 	}, lifetime());
 	rpl::merge(

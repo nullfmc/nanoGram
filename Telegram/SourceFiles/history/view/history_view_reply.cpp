@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_reply.h"
 
+#include "nano/nano_appearance.h"
+#include "nano/nano_cord.h"
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -756,6 +758,15 @@ int Reply::previewSkip() const {
 int Reply::resizeToWidth(int width) const {
 	_ripple.animation = nullptr;
 
+	if (Nano::CordMode()) {
+		// one line above the name of the sender
+		_previewHidden = 1;
+		_nameTwoLines = 0;
+		_expandable = 0;
+		_height = st::normalFont->height;
+		return height();
+	}
+
 	const auto innerw = width
 		- st::historyReplyPadding.left()
 		- st::historyReplyPadding.right();
@@ -822,6 +833,89 @@ QSize Reply::countMultilineOptimalSize(
 	};
 }
 
+void Reply::paintCord(
+		Painter &p,
+		not_null<const Element*> view,
+		const Ui::ChatPaintContext &context,
+		int x,
+		int y) const {
+	const auto px = [](int value) { return style::ConvertScale(value); };
+	const auto colors = Nano::CordPalette();
+	const auto middle = y + _height / 2;
+	const auto available = view->width() - x - px(24);
+	if (available <= 0) {
+		return;
+	}
+	{
+		// the corner from the photo of the sender to the reply
+		auto hq = PainterHighQualityEnabler(p);
+		const auto left = x - st::msgPhotoSkip + st::msgPhotoSize / 2.;
+		const auto radius = px(6) * 1.;
+		const auto line = px(2) * 1.;
+		auto path = QPainterPath();
+		path.moveTo(left, y + _height + px(1));
+		path.lineTo(left, middle + radius);
+		path.quadTo(left, middle, left + radius, middle);
+		path.lineTo(x - px(4), middle);
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(
+			QColor(0x97, 0x97, 0x9f, 110),
+			line,
+			Qt::SolidLine,
+			Qt::FlatCap));
+		p.drawPath(path);
+	}
+	auto left = x;
+	if (_displaying && _colorPeer) {
+		const auto size = px(16);
+		Nano::Cord::PaintUserpic(
+			p,
+			_colorPeer,
+			QRect(left, y + (_height - size) / 2, size, size));
+		left += size + px(5);
+	}
+	const auto right = x + available;
+	if (!_displaying) {
+		p.setFont(st::normalFont);
+		p.setPen(colors.muted);
+		p.drawText(
+			left,
+			y + st::normalFont->ascent,
+			st::normalFont->elided(_stateText, right - left));
+		return;
+	}
+	const auto colorIndexPlusOne = _colorPeer
+		? (_colorPeer->colorIndex() + 1)
+		: _hiddenSenderColorIndexPlusOne;
+	const auto collectible = _colorPeer
+		? _colorPeer->colorCollectible()
+		: nullptr;
+	const auto namew = std::min(_name.maxWidth(), (right - left) / 2);
+	p.setPen((collectible || colorIndexPlusOne)
+		? FromNameFg(context, colorIndexPlusOne - 1, collectible)
+		: colors.link);
+	_name.drawLeftElided(
+		p,
+		left,
+		y + (_height - st::semiboldFont->height) / 2,
+		namew,
+		view->width());
+	left += namew + px(5);
+	p.setPen(colors.muted);
+	view->prepareCustomEmojiPaint(p, context, _text);
+	_text.draw(p, {
+		.position = { left, y },
+		.availableWidth = std::max(right - left, 1),
+		.palette = &context.messageStyle()->replyTextPalette,
+		.spoiler = Ui::Text::DefaultSpoilerCache(),
+		.now = context.now,
+		.pausedEmoji = context.paused,
+		.pausedSpoiler = context.paused,
+		.elisionLines = 1,
+	});
+	p.setTextPalette(context.messageStyle()->textPalette);
+}
+
 void Reply::paint(
 		Painter &p,
 		not_null<const Element*> view,
@@ -834,6 +928,10 @@ void Reply::paint(
 	const auto stm = context.messageStyle();
 
 	y += st::historyReplyTop;
+	if (Nano::CordMode() && inBubble) {
+		paintCord(p, view, context, x, y);
+		return;
+	}
 	const auto rect = QRect(x, y, w, _height);
 	const auto selected = context.selected();
 	const auto backgroundEmojiId = _colorPeer

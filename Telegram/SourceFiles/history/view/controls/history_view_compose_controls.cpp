@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "nano/nano_appearance.h"
 
 #include "nano/nano_glass.h"
+#include "nano/nano_cord.h"
 
 #include "history/view/controls/history_view_bot_menu_button.h"
 
@@ -2915,6 +2916,44 @@ void ComposeControls::init() {
 
 	initLikeButton();
 
+	if (_attachToggle) {
+		// a plus in a circle instead of the paper clip
+		const auto plus = Ui::CreateChild<Ui::RpWidget>(_attachToggle);
+		plus->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_attachToggle->sizeValue() | rpl::on_next([=](QSize size) {
+			plus->resize(size);
+		}, plus->lifetime());
+		plus->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(plus);
+			p.fillRect(plus->rect(), st::historyComposePillBg);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto size = style::ConvertScale(22);
+			const auto icon = style::ConvertScale(16);
+			const auto colors = Nano::CordPalette();
+			p.setPen(Qt::NoPen);
+			p.setBrush(_attachToggle->isOver() ? colors.strong : colors.subtle);
+			p.drawEllipse(
+				(plus->width() - size) / 2,
+				(plus->height() - size) / 2,
+				size,
+				size);
+			Nano::Cord::PaintIcon(
+				p,
+				Nano::Cord::Icon::Plus,
+				QRectF(
+					(plus->width() - icon) / 2.,
+					(plus->height() - icon) / 2.,
+					icon,
+					icon),
+				colors.field);
+		}, plus->lifetime());
+		const auto refresh = [=] {
+			plus->setVisible(nanoCordSkip() > 0);
+			updateHeight();
+		};
+		Nano::GlassModeChanges() | rpl::on_next(refresh, plus->lifetime());
+		refresh();
+	}
 	_wrap->sizeValue(
 	) | rpl::on_next([=](QSize size) {
 		updateControlsGeometry(size);
@@ -5101,8 +5140,11 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	const auto giftToUser = _giftToUser
 		&& !_giftToUser->isHidden();
 	const auto nanoGap = nanoGlass() ? style::ConvertScale(4) : 0;
+	const auto cordSide = nanoCordSkip(); // the field floats in the chat
+	size.setHeight(size.height() - cordSide);
 	const auto fieldWidth = size.width()
 		- 7 * nanoGap
+		- 2 * cordSide
 		- (commentsShown
 			? (_commentsShown->width() + _st.commentsSkip)
 			: 0)
@@ -5158,7 +5200,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		left += _commentsShown->width() + _st.commentsSkip;
 	}
 	left += (_attachToggle || _sendAs) ? _st.padding.left() : _st.fieldLeft;
-	left += nanoGap;
+	left += nanoGap + cordSide;
 	if (_botMenu) {
 		const auto skip = st::historyBotMenuSkip;
 		_botMenu->moveToLeft(left + skip, buttonsTop + skip);
@@ -5196,7 +5238,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		_starsReaction->moveToRight(right, buttonsTop);
 		right += _starsReaction->width() + _st.starsSkip;
 	}
-	right += _st.padding.right() + nanoGap;
+	right += _st.padding.right() + nanoGap + cordSide;
 	_send->moveToRight(right, buttonsTop);
 	right += _send->width() + 2 * nanoGap;
 	if (_editStars) {
@@ -5803,6 +5845,15 @@ void ComposeControls::updateAttachBotsMenu() {
 	}, _attachBotsMenu->lifetime());
 }
 
+int ComposeControls::nanoCordSkip() const {
+	return (Nano::CordMode()
+		&& _regularWindow
+		&& !_backgroundRect
+		&& (&_st == &st::defaultComposeControls))
+		? style::ConvertScale(8)
+		: 0;
+}
+
 bool ComposeControls::nanoGlass() const {
 	return Nano::GlassMode()
 		&& _regularWindow
@@ -5883,7 +5934,14 @@ void ComposeControls::paintNanoPill(QPainter &p) {
 		emoji.y() + emoji.height() - skip);
 	const auto left = std::min(attach.x(), field.x()) + skip;
 	const auto right = std::max(emoji.x() + emoji.width(), field.x() + field.width()) - skip;
-	const auto pill = QRectF(left, top, right - left, bottom - top);
+	const auto cord = nanoCordSkip();
+	const auto pill = cord
+		? QRectF(
+			cord,
+			top,
+			_wrap->width() - 2 * cord,
+			bottom - top)
+		: QRectF(left, top, right - left, bottom - top);
 	const auto radius = std::min(pill.height() / 2., double(style::ConvertScale(Nano::CordMode() ? 8 : 24)));
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::historyComposePillBg->c.alpha()
@@ -6033,7 +6091,8 @@ void ComposeControls::updateHeight() {
 	const auto height = (_header->isDisplayed() ? _header->height() : 0)
 		+ _st.padding.top()
 		+ composeFieldHeight()
-		+ _st.padding.bottom();
+		+ _st.padding.bottom()
+		+ nanoCordSkip();
 	if (height != _wrap->height()) {
 		_wrap->resize(_wrap->width(), height);
 	}

@@ -396,8 +396,10 @@ private:
 	Ui::AbstractButton *_nanoFab = nullptr; // nanoGram: Material 3 FAB
 	base::unique_qptr<Ui::PopupMenu> _nanoFabMenu;
 	Ui::RpWidget *_nanoHeader = nullptr; // nanoGram: Liquid Glass
+	Ui::RpWidget *_nanoCord = nullptr; // nanoGram: nanoCord
 	Ui::RpWidget *_nanoTabBar = nullptr;
 	void setupNanoFab();
+	void refreshNanoCord();
 	void setupNanoGlass();
 	void updateNanoFabPosition();
 	bool _scrollToTopIsShown = false;

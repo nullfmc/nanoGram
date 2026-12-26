@@ -30,6 +30,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "styles/style_basic.h"
 #include "styles/style_chat.h"
+#include "styles/style_info.h"
+#include "styles/style_window.h"
 
 #include <array>
 
@@ -242,6 +244,9 @@ void ApplyCordMetrics(bool enabled) {
 		int photo = 0;
 		int photoSkip = 0;
 		int attached = 0;
+		int servers = 0;
+		int topBar = 0;
+		style::UserpicButton info;
 		style::margins margin;
 		style::margins padding;
 	};
@@ -249,11 +254,37 @@ void ApplyCordMetrics(bool enabled) {
 	const auto set = [](const auto &reference, auto value) {
 		const_cast<std::decay_t<decltype(reference)>&>(reference) = value;
 	};
+	const auto topBar = [&](int height) {
+		// all the buttons stay in the middle of the chat header
+		const auto delta = (height - st::topBarHeight) / 2;
+		for (const auto button : {
+			&st::topBarSearch,
+			&st::topBarCloseChoose,
+			&st::topBarMenuToggle,
+			&st::topBarCall,
+			&st::topBarGroupCall,
+			&st::topBarInfo,
+		}) {
+			set(button->height, height);
+			set(
+				button->rippleAreaPosition,
+				button->rippleAreaPosition + QPoint(0, delta));
+			if (button->iconPosition.y() >= 0) {
+				set(
+					button->iconPosition,
+					button->iconPosition + QPoint(0, delta));
+			}
+		}
+		set(st::topBarHeight, height);
+	};
 	if (enabled && !saved) {
 		saved = Saved{
 			.photo = st::msgPhotoSize,
 			.photoSkip = st::msgPhotoSkip,
 			.attached = st::msgMarginTopAttached,
+			.servers = st::windowFiltersWidth,
+			.topBar = st::topBarHeight,
+			.info = st::topBarInfoButton,
 			.margin = st::msgMargin,
 			.padding = st::msgPadding,
 		};
@@ -261,12 +292,22 @@ void ApplyCordMetrics(bool enabled) {
 		set(st::msgPhotoSize, px(40));
 		set(st::msgPhotoSkip, px(56));
 		set(st::msgMarginTopAttached, px(1));
+		set(st::windowFiltersWidth, px(72));
+		topBar(px(48));
+		set(st::topBarInfoButton.size, QSize(px(40), px(48)));
+		set(st::topBarInfoButton.photoSize, px(24));
+		set(st::topBarInfoButton.photoPosition, QPoint(px(10), -1));
 		set(st::msgMargin, style::margins(px(16), px(15), px(72), px(1)));
 		set(st::msgPadding, style::margins(0, px(1), px(8), px(2)));
 	} else if (!enabled && saved) {
 		set(st::msgPhotoSize, saved->photo);
 		set(st::msgPhotoSkip, saved->photoSkip);
 		set(st::msgMarginTopAttached, saved->attached);
+		set(st::windowFiltersWidth, saved->servers);
+		topBar(saved->topBar);
+		set(st::topBarInfoButton.size, saved->info.size);
+		set(st::topBarInfoButton.photoSize, saved->info.photoSize);
+		set(st::topBarInfoButton.photoPosition, saved->info.photoPosition);
 		set(st::msgMargin, saved->margin);
 		set(st::msgPadding, saved->padding);
 		saved = std::nullopt;
@@ -1231,7 +1272,7 @@ void ToggleDarkThemeSmooth(not_null<Window::Controller*> window) {
 void StartAppearance() {
 	Ui::Cupertino::SetEnabled(GlassMode());
 	Ui::Cupertino::SetPlainSurfaces(CordMode());
-	if (GlassMode()) {
+	if (GlassMode() || CordMode()) {
 		// called before the styles are started, San Francisco is not free
 		style::SetNanoFontFamily(u"Inter"_q);
 	}

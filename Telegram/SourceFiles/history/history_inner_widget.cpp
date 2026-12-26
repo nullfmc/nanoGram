@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_inner_widget.h"
 
 #include "nano/nano_appearance.h"
+#include "history/view/history_view_reply.h"
 #include "nano/nano_hack.h"
 #include "nano/nano_plugins.h"
 
@@ -1110,7 +1111,11 @@ void HistoryInner::enumerateUserpics(Method method) {
 		if (Nano::CordMode()) {
 			// the photo stays near the name, on top of the pack
 			return !view->displayFromPhoto()
-				|| method(view, itemtop + view->marginTop());
+				|| method(view, itemtop
+					+ view->marginTop()
+					+ (view->Has<HistoryView::Reply>()
+						? view->Get<HistoryView::Reply>()->height()
+						: 0));
 		}
 
 		if (lowestAttachedItemTop < 0 && view->isAttachedToNext()) {

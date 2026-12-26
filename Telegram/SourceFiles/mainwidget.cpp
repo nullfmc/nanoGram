@@ -9,6 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "nano/nano_appearance.h"
 #include "nano/nano_glass.h"
+#include "nano/nano_cord.h"
+#include "info/info_controller.h"
+#include "info/info_wrap_widget.h"
 
 #include "api/api_updates.h"
 #include "api/api_views.h"
@@ -301,7 +304,11 @@ MainWidget::MainWidget(
 				_sideShadow->setVisible(!isOneColumn());
 			}
 		}
+		updateWindowAdaptiveLayout();
 		updateControlsGeometry();
+	}, lifetime());
+	_controller->activeChatValue() | rpl::on_next([=] {
+		crl::on_main(this, [=] { refreshNanoInfo(); });
 	}, lifetime());
 	if (_dialogs) {
 		_dialogs->shownValue() | rpl::on_next([=] {
@@ -2872,6 +2879,7 @@ void MainWidget::updateControlsGeometry() {
 			_contentScrollAddToY);
 	}
 	refreshNanoCard();
+	refreshNanoInfo();
 	refreshResizeAreas();
 	if (_player) {
 		_player->entity()->updateDropdownsGeometry();
@@ -2898,6 +2906,43 @@ void MainWidget::refreshNanoCard() {
 	}
 	// the round buttons of the card replace the window title
 	window()->setProperty("nanoTitleHidden", shown && !isHidden());
+}
+
+// nanoGram: the third column of nanoCord, the usual profile stays below.
+void MainWidget::refreshNanoInfo() {
+	const auto wrap = dynamic_cast<Info::WrapWidget*>(_thirdSection.data());
+	const auto profile = Nano::CordMode()
+		&& wrap
+		&& isThreeColumn()
+		&& (wrap->controller()->section().type()
+			== Info::Section::Type::Profile);
+	if (_connecting) {
+		// the state is written on the panel with the name
+		_connecting->setForceHidden(Nano::CordMode()
+			|| isHidden()
+			|| _showAnimation);
+	}
+	if (!profile) {
+		delete base::take(_nanoInfo);
+		return;
+	}
+	const auto peer = _controller->activeChatCurrent().peer();
+	if (_nanoInfoFull && _nanoInfoFull != peer) {
+		_nanoInfoFull = nullptr;
+	}
+	if (!_nanoInfo) {
+		_nanoInfo = Nano::Cord::CreateInfo(this, _controller, [=] {
+			_nanoInfoFull = _controller->activeChatCurrent().peer();
+			refreshNanoInfo();
+		});
+		orderWidgets();
+	}
+	_nanoInfo->setGeometry(_thirdSection->geometry());
+	_nanoInfo->setVisible(!_nanoInfoFull
+		&& peer
+		&& !_thirdSection->isHidden()
+		&& !_showAnimation);
+	_nanoInfo->raise();
 }
 
 void MainWidget::destroyThirdSection() {
@@ -3284,6 +3329,13 @@ void MainWidget::updateWindowAdaptiveLayout() {
 		: useSmallColumnWidth
 		? _controller->dialogsSmallColumnWidth()
 		: layout.dialogsWidth;
+	if (Nano::CordMode() && _dialogs && !isOneColumn() && !useSmallColumnWidth) {
+		// the column of channels is narrow
+		_dialogsWidth = std::clamp(
+			_dialogsWidth,
+			st::columnMinimalWidthLeft,
+			style::ConvertScale(300));
+	}
 	_thirdColumnWidth = layout.thirdWidth;
 	_controller->adaptive().setWindowLayout(layout.windowLayout);
 }

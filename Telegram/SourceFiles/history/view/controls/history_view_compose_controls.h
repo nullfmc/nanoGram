@@ -426,6 +426,7 @@ private:
 	void paintBackground(QPainter &p, QRect full, QRect clip);
 	void paintNanoPill(QPainter &p);
 	[[nodiscard]] bool nanoGlass() const;
+	[[nodiscard]] int nanoCordSkip() const;
 	void paintNanoGlass(QPainter &p);
 
 	[[nodiscard]] auto baseSendButtonType() const;

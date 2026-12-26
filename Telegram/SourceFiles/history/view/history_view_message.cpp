@@ -2122,12 +2122,18 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 		if (mediaOnTop) {
 			trect.setY(trect.y() - st::msgPadding.top());
 		} else {
+			const auto nanoCord = Nano::CordMode();
+			if (nanoCord) {
+				paintReplyInfo(p, trect, context); // above the name
+			}
 			paintFromName(p, trect, context);
 			paintEphemeralBadge(p, trect, context);
 			paintTopicButton(p, trect, context);
 			paintForwardedInfo(p, trect, context);
 			paintViaBotIdInfo(p, trect, context);
-			paintReplyInfo(p, trect, context);
+			if (!nanoCord) {
+				paintReplyInfo(p, trect, context);
+			}
 			paintSummaryHeaderInfo(p, trect, context);
 		}
 		if (entry) {
@@ -4162,6 +4168,10 @@ TextState Message::textState(
 		if (mediaOnTop) {
 			trect.setY(trect.y() - st::msgPadding.top());
 		} else if (inBubble) {
+			const auto nanoCord = Nano::CordMode();
+			if (nanoCord && getStateReplyInfo(point, trect, &result)) {
+				return result;
+			}
 			if (getStateFromName(point, trect, &result)) {
 				return result;
 			}
@@ -4177,7 +4187,7 @@ TextState Message::textState(
 			if (getStateViaBotIdInfo(point, trect, &result)) {
 				return result;
 			}
-			if (getStateReplyInfo(point, trect, &result)) {
+			if (!nanoCord && getStateReplyInfo(point, trect, &result)) {
 				return result;
 			}
 			if (getStateSummaryHeaderInfo(point, trect, &result)) {

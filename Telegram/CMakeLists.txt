@@ -1763,6 +1763,8 @@ PRIVATE
     nano/nano_app_icon.h
     nano/nano_appearance.cpp
     nano/nano_badges.cpp
+    nano/nano_cord.cpp
+    nano/nano_cord.h
     nano/nano_badges.h
     nano/nano_glass.cpp
     nano/nano_glass.h
