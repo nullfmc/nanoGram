@@ -1397,6 +1397,97 @@ void ReadSettings(not_null<Plugin*> plugin) {
 	lua_pop(L, 1);
 }
 
+// Reads the global "plugin" table, returns the icon file name if there is one.
+[[nodiscard]] QString ReadMetadata(not_null<Plugin*> plugin) {
+	const auto L = plugin->state;
+	auto result = QString();
+	lua_getglobal(L, "plugin");
+	if (lua_istable(L, -1)) {
+		const auto id = FieldString(L, "id", 64);
+		if (!id.isEmpty() && !id.contains('/') && !id.contains('\\')) {
+			plugin->info.id = id;
+		}
+		const auto name = FieldString(L, "name");
+		if (!name.isEmpty()) {
+			plugin->info.name = name;
+		}
+		plugin->info.description = FieldString(L, "description", 1024);
+		plugin->info.version = FieldString(L, "version", 32);
+		plugin->info.author = FieldString(L, "author");
+		plugin->info.permissions = FieldStrings(L, "permissions");
+		const auto icon = FieldString(L, "icon", 128);
+		const auto lower = icon.toLower();
+		if (lower.endsWith(u".png"_q)
+			|| lower.endsWith(u".jpg"_q)
+			|| lower.endsWith(u".jpeg"_q)
+			|| lower.endsWith(u".webp"_q)) {
+			if (!icon.contains('/') && !icon.contains('\\')) {
+				result = icon;
+			}
+		} else {
+			plugin->info.icon = icon.left(16);
+		}
+		ReadSettings(plugin);
+	}
+	lua_pop(L, 1);
+	return result;
+}
+
+int DummyReturnSelf(lua_State *L) {
+	lua_getglobal(L, "nano");
+	return 1;
+}
+
+int DummyReturnEmpty(lua_State *L) {
+	lua_pushliteral(L, "");
+	return 1;
+}
+
+int DummyReturnZero(lua_State *L) {
+	lua_pushinteger(L, 0);
+	return 1;
+}
+
+int DummyReturnNothing(lua_State *L) {
+	return 0;
+}
+
+// "nano" for InspectPlugin: any field, call or operation gives a harmless
+// value, so the code gets to its "plugin" table without reaching anything.
+void RegisterDummyApi(lua_State *L) {
+	lua_newtable(L);
+	lua_newtable(L);
+	const auto add = [&](const char *name, lua_CFunction function) {
+		lua_pushcfunction(L, function);
+		lua_setfield(L, -2, name);
+	};
+	add("__index", DummyReturnSelf);
+	add("__call", DummyReturnSelf);
+	add("__newindex", DummyReturnNothing);
+	add("__concat", DummyReturnEmpty);
+	add("__tostring", DummyReturnEmpty);
+	add("__len", DummyReturnZero);
+	for (const auto name : { "__add", "__sub", "__mul", "__div", "__mod", "__unm", "__idiv" }) {
+		add(name, DummyReturnZero);
+	}
+	lua_setmetatable(L, -2);
+	lua_setglobal(L, "nano");
+	lua_pushcfunction(L, DummyReturnNothing);
+	lua_setglobal(L, "print");
+}
+
+[[nodiscard]] QString SafeBaseName(const QString &fileName) {
+	auto result = QString();
+	for (const auto ch : QFileInfo(fileName).completeBaseName()) {
+		result.append((ch.isLetterOrNumber()
+			|| ch == '_'
+			|| ch == '-'
+			|| ch == ' ') ? ch : QChar('_'));
+	}
+	result = result.trimmed().left(64);
+	return result.isEmpty() ? u"plugin"_q : result;
+}
+
 [[nodiscard]] std::unique_ptr<Plugin> Load(
 		const QString &path,
 		const QStringList &disabled,
@@ -1436,37 +1527,18 @@ void ReadSettings(not_null<Plugin*> plugin) {
 		return result;
 	}
 	if (!Call(plugin, 0, 0, u"load"_q, kLoadTimeout)) {
+		// It won't run, but its page should show who it is and what it has.
+		const auto error = plugin->info.error;
+		[[maybe_unused]] const auto icon = ReadMetadata(plugin);
+		plugin->info.error = error;
+		plugin->info.enabled = !disabled.contains(plugin->info.id);
+		plugin->info.networkAllowed = network.contains(plugin->info.id);
 		return result;
 	}
-	lua_getglobal(L, "plugin");
-	if (lua_istable(L, -1)) {
-		const auto id = FieldString(L, "id", 64);
-		if (!id.isEmpty() && !id.contains('/') && !id.contains('\\')) {
-			plugin->info.id = id;
-		}
-		const auto name = FieldString(L, "name");
-		if (!name.isEmpty()) {
-			plugin->info.name = name;
-		}
-		plugin->info.description = FieldString(L, "description", 1024);
-		plugin->info.version = FieldString(L, "version", 32);
-		plugin->info.author = FieldString(L, "author");
-		plugin->info.permissions = FieldStrings(L, "permissions");
-		const auto icon = FieldString(L, "icon", 128);
-		const auto lower = icon.toLower();
-		if (lower.endsWith(u".png"_q)
-			|| lower.endsWith(u".jpg"_q)
-			|| lower.endsWith(u".jpeg"_q)
-			|| lower.endsWith(u".webp"_q)) {
-			if (!icon.contains('/') && !icon.contains('\\')) {
-				plugin->info.iconPath = info.absolutePath() + '/' + icon;
-			}
-		} else {
-			plugin->info.icon = icon.left(16);
-		}
-		ReadSettings(plugin);
+	const auto icon = ReadMetadata(plugin);
+	if (!icon.isEmpty()) {
+		plugin->info.iconPath = info.absolutePath() + '/' + icon;
 	}
-	lua_pop(L, 1);
 	if (plugin->info.iconPath.isEmpty()) {
 		const auto same = info.absolutePath() + '/' + base + u".png"_q;
 		if (QFile::exists(same)) {
@@ -1543,6 +1615,21 @@ void LoadAll() {
 		QDir::Name);
 	for (const auto &name : files) {
 		data.list.push_back(Load(folder + name, disabled, network));
+	}
+	// Access is given by id, so nobody runs under an id used twice.
+	auto counts = base::flat_map<QString, int>();
+	for (const auto &plugin : data.list) {
+		++counts[plugin->info.id];
+	}
+	for (const auto &plugin : data.list) {
+		if (counts[plugin->info.id] > 1) {
+			// Their pages and "Delete" have to tell them apart.
+			plugin->info.id = QFileInfo(plugin->info.file).fileName();
+			plugin->info.networkAllowed = false;
+			plugin->info.error = Text(
+				"есть другой плагин с таким же id, удали один из них",
+				"another plugin has the same id, delete one of them");
+		}
 	}
 	LOG(("nanoGram Plugins: %1 loaded").arg(data.list.size()));
 	RefreshColors();
@@ -1718,6 +1805,117 @@ void DeletePlugin(const QString &id) {
 	disabled.removeAll(id);
 	WriteList(DisabledPath(), disabled);
 	LoadAll();
+}
+
+PluginInfo InspectPlugin(
+		const QByteArray &code,
+		const QString &fileName) {
+	auto holder = std::make_unique<Plugin>();
+	const auto plugin = holder.get();
+	const auto base = SafeBaseName(fileName);
+	plugin->info.id = base;
+	plugin->info.name = base;
+	plugin->state = lua_newstate(Allocate, plugin);
+	if (!plugin->state) {
+		plugin->info.error = u"out of memory"_q;
+		return plugin->info;
+	}
+	const auto L = plugin->state;
+	lua_sethook(L, TimeoutHook, LUA_MASKCOUNT, 10000);
+	OpenSafeLibraries(L);
+	RegisterDummyApi(L);
+	const auto chunk = (u"@"_q + base).toUtf8();
+	if (luaL_loadbufferx(L, code.constData(), code.size(), chunk.constData(), "t")
+		!= LUA_OK) {
+		ReportError(plugin, u"syntax"_q);
+		return plugin->info;
+	}
+	const auto finished = Call(plugin, 0, 0, u"load"_q, kLoadTimeout);
+	[[maybe_unused]] const auto icon = ReadMetadata(plugin);
+	if (!finished && plugin->info.name != base) {
+		// It stopped on the dummy "nano", but has already told about itself.
+		plugin->info.error = QString();
+	}
+	return plugin->info;
+}
+
+QString InstallPlugin(
+		const QByteArray &code,
+		const QString &fileName,
+		bool allowNetwork) {
+	const auto folder = PluginsFolder();
+	QDir().mkpath(folder);
+	const auto base = SafeBaseName(fileName);
+	const auto id = InspectPlugin(code, fileName).id;
+	const auto named = (id != base);
+	const auto existing = FindById(id);
+	auto path = existing ? existing->info.file : (folder + base + u".nano"_q);
+	for (auto i = 2; !existing && QFile::exists(path); ++i) {
+		path = folder + base + u"_%1.nano"_q.arg(i);
+	}
+	const auto expected = named ? id : QFileInfo(path).completeBaseName();
+
+	auto previous = QByteArray();
+	if (existing) {
+		auto old = QFile(path);
+		if (old.open(QIODevice::ReadOnly)) {
+			previous = old.readAll();
+		}
+	}
+	const auto write = [&](const QByteArray &bytes) {
+		auto file = QSaveFile(path);
+		return file.open(QIODevice::WriteOnly)
+			&& (file.write(bytes) == bytes.size())
+			&& file.commit();
+	};
+	if (!write(code)) {
+		return Text(
+			"Не получилось сохранить плагин.",
+			"Could not save the plugin.");
+	}
+	const auto setNetwork = [&](bool allowed) {
+		auto network = ReadList(NetworkPath());
+		network.removeAll(expected);
+		if (allowed) {
+			network.push_back(expected);
+		}
+		WriteList(NetworkPath(), network);
+	};
+	setNetwork(allowNetwork);
+	auto disabled = ReadList(DisabledPath());
+	disabled.removeAll(expected);
+	WriteList(DisabledPath(), disabled);
+	if (Data().safeMode) {
+		return QString();
+	}
+	LoadAll();
+	for (const auto &plugin : Data().list) {
+		if (plugin->info.file != path) {
+			continue;
+		} else if (!plugin->info.error.isEmpty()
+			&& (plugin->info.id == expected
+				|| plugin->info.id == QFileInfo(path).completeBaseName())) {
+			return Text(
+				"Плагин установлен, но не запустился: ",
+				"The plugin is installed, but didn't start: ")
+				+ plugin->info.error;
+		} else if (plugin->info.id == expected) {
+			continue;
+		}
+		// Told one id in the preview and another one when it runs: it could
+		// get the access given to some other plugin.
+		if (previous.isEmpty()) {
+			QFile::remove(path);
+		} else {
+			[[maybe_unused]] const auto restored = write(previous);
+		}
+		setNetwork(false);
+		LoadAll();
+		return Text(
+			"Плагин выдаёт себя за другой, он не установлен.",
+			"The plugin pretends to be another one, it was not installed.");
+	}
+	return QString();
 }
 
 QString PluginSettingValue(const QString &id, const QString &key) {

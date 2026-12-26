@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_instance.h"
 #include "lang/lang_keys.h"
 #include "media/player/media_player_instance.h"
+#include "nano/nano_plugins_ui.h"
 #include "platform/platform_file_utilities.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_theme.h"
@@ -249,6 +250,11 @@ void ResolveDocument(
 		return;
 	}
 	const auto msgId = item ? item->fullId() : FullMsgId();
+	if (Nano::OpenPluginDocument(
+			document,
+			item ? Data::FileOrigin(msgId) : Data::FileOrigin())) {
+		return;
+	}
 
 	const auto showDocument = [&] {
 		if (controller) {

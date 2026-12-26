@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/file_utilities.h"
 #include "core/application.h"
 #include "data/data_document.h"
+#include "nano/nano_plugins_ui.h"
 #include "data/data_document_resolver.h"
 #include "data/data_session.h"
 #include "data/data_download_manager.h"
@@ -142,7 +143,9 @@ void DocumentSaveClickHandler::SaveAndTrack(
 }
 
 void DocumentSaveClickHandler::onClickImpl() const {
-	SaveAndTrack(context(), document());
+	if (!Nano::OpenPluginDocument(document(), context())) {
+		SaveAndTrack(context(), document());
+	}
 }
 
 DocumentCancelClickHandler::DocumentCancelClickHandler(

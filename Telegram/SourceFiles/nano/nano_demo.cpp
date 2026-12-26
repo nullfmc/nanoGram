@@ -8,8 +8,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "nano/nano_demo.h"
 
 #include "data/data_chat_filters.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_media_types.h"
 #include "data/data_session.h"
 #include "history/history.h"
+#include "history/history_item.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
@@ -72,6 +76,24 @@ void StartDemo(not_null<Main::Account*> account) {
 		history->addOlderSlice(slice);
 		history->addOlderSlice({});
 		history->addNewerSlice({});
+		for (const auto &message : slice) {
+			// There is no network here, so files come from the "files" folder.
+			const auto item = owner.message(peerId, IdFromMessage(message));
+			const auto media = item ? item->media() : nullptr;
+			const auto document = media ? media->document() : nullptr;
+			if (!document || document->filename().isEmpty()) {
+				continue;
+			}
+			auto local = QFile(QFileInfo(file.fileName()).absolutePath()
+				+ u"/files/"_q
+				+ document->filename());
+			if (local.open(QIODevice::ReadOnly)) {
+				static auto Keep = std::vector<
+					std::shared_ptr<Data::DocumentMedia>>();
+				Keep.push_back(document->createMediaView());
+				document->setDataAndCache(local.readAll());
+			}
+		}
 	}
 }
 

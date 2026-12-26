@@ -77,6 +77,20 @@ void SetPluginEnabled(const QString &id, bool enabled);
 void SetPluginNetworkAllowed(const QString &id, bool allowed);
 void DeletePlugin(const QString &id);
 
+// Reads what a plugin tells about itself before it is installed. The code
+// runs in an empty Lua state: no messages, no network, no storage, "nano" is
+// a dummy that does nothing.
+[[nodiscard]] PluginInfo InspectPlugin(
+	const QByteArray &code,
+	const QString &fileName);
+
+// Puts the plugin to the plugins folder (over the old one with the same id)
+// and runs it. Returns an error to show, or an empty string.
+[[nodiscard]] QString InstallPlugin(
+	const QByteArray &code,
+	const QString &fileName,
+	bool allowNetwork);
+
 // Values of the plugin.settings rows, kept in the plugin storage.
 [[nodiscard]] QString PluginSettingValue(
 	const QString &id,

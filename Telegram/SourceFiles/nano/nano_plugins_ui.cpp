@@ -8,7 +8,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "settings/settings_common_session.h"
 
+#include "core/application.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
+#include "data/data_session.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "nano/nano_options.h"
 #include "nano/nano_plugins.h"
 #include "settings/settings_common.h"
@@ -24,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "styles/style_basic.h"
 #include "styles/style_boxes.h"
@@ -313,10 +320,10 @@ void AddActions(
 	safe->setClickedCallback([] { RestartInSafeMode(true); });
 	Ui::AddSkip(container);
 	Ui::AddDividerText(container, rpl::single(Text(
-		"Плагин это файл .nano с кодом на Lua. Положи его в папку плагинов "
+		"Плагин это файл .nano с кодом на Lua. Нажми на него в чате или положи в папку плагинов "
 		"и нажми «Перезагрузить». Иконка берётся из plugin.icon или из "
 		"картинки .png с тем же именем, что у плагина.",
-		"A plugin is a .nano file with Lua code. Put it into the plugins "
+		"A plugin is a .nano file with Lua code. Click it in a chat or put it into the plugins "
 		"folder and press Reload. The icon comes from plugin.icon or from "
 		"a .png picture with the same name as the plugin.")));
 }
@@ -740,7 +747,179 @@ void PluginSection::addSettings(
 	Ui::AddDivider(content);
 }
 
+constexpr auto kMaxPluginSize = 1024 * 1024;
+
+void InstallToast(const QString &text) {
+	if (const auto window = Core::App().activeWindow()) {
+		window->showToast(text);
+	}
+}
+
+void InstallPluginBox(
+		not_null<Ui::GenericBox*> box,
+		const QByteArray &code,
+		const QString &fileName,
+		const PluginInfo &info) {
+	const auto existing = FindPlugin(info.id);
+	const auto content = box->verticalLayout();
+	box->setWidth(st::boxWideWidth);
+	box->setTitle(rpl::single(existing
+		? Text("Обновить плагин?", "Update the plugin?")
+		: Text("Установить плагин?", "Install the plugin?")));
+	content->add(object_ptr<PluginHeader>(content, info));
+	if (!info.description.isEmpty()) {
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single(info.description),
+				st::boxLabel),
+			st::boxRowPadding);
+	}
+	if (existing) {
+		Ui::AddSkip(content);
+		const auto was = existing->version;
+		const auto now = info.version;
+		content->add(
+			object_ptr<Ui::FlatLabel>(
+				content,
+				rpl::single((was.isEmpty() || now.isEmpty() || was == now)
+					? Text(
+						"Этот плагин уже стоит, файл заменится. Настройки останутся.",
+						"This plugin is already installed, its file will be replaced. Settings will stay.")
+					: Text(
+						"Стоит версия %1, станет %2. Настройки останутся.",
+						"Version %1 is installed, it will become %2. Settings will stay.").arg(was, now)),
+				st::boxDividerLabel),
+			st::boxRowPadding);
+	}
+	Ui::AddSkip(content);
+	Ui::AddDivider(content);
+	Ui::AddSkip(content);
+	Ui::AddSubsectionTitle(
+		content,
+		rpl::single(Text("Что получит плагин", "What the plugin will get")));
+	content->add(
+		object_ptr<Ui::FlatLabel>(
+			content,
+			rpl::single(Text(
+				"Сообщения: сможет видеть их и писать от твоего имени. Так работают все плагины.",
+				"Messages: it will see them and be able to write as you. All plugins work this way.")),
+			st::boxLabel),
+		st::boxRowPadding);
+	Ui::AddSkip(content);
+
+	const auto network = box->lifetime().make_state<bool>(
+		existing && existing->networkAllowed);
+	if (info.permissions.contains(u"network"_q)) {
+		const auto button = ::Settings::AddButtonWithIcon(
+			content,
+			rpl::single(Text("Доступ в интернет", "Internet access")),
+			st::settingsButtonNoIcon);
+		button->toggleOn(rpl::single(*network));
+		button->toggledChanges(
+		) | rpl::on_next([=](bool value) {
+			*network = value;
+		}, button->lifetime());
+		Ui::AddSkip(content);
+		Ui::AddDividerText(content, rpl::single(Text(
+			"Плагин просит интернет: с ним он сможет отправлять данные на любые "
+			"сайты. Это можно поменять потом на странице плагина.",
+			"The plugin asks for the internet: with it, it can send data to any "
+			"site. You can change it later on the plugin page.")));
+	} else {
+		*network = false;
+		Ui::AddDividerText(content, rpl::single(Text(
+			"Интернет плагину не нужен. Ставь только то, чему доверяешь.",
+			"The plugin doesn't need the internet. Install only what you trust.")));
+	}
+	const auto name = info.name;
+	box->addButton(
+		rpl::single(existing
+			? Text("Обновить", "Update")
+			: Text("Установить", "Install")),
+		[=] {
+			const auto allow = *network;
+			box->closeBox();
+			Later([=] {
+				const auto error = InstallPlugin(code, fileName, allow);
+				InstallToast(!error.isEmpty()
+					? error
+					: SafeMode()
+					? Text(
+						"«%1» установлен и включится после выхода из безопасного режима.",
+						"\"%1\" is installed and will start after the safe mode.").arg(name)
+					: Text(
+						"Плагин «%1» установлен и работает.",
+						"\"%1\" is installed and running.").arg(name));
+			});
+		});
+	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+}
+
+void ShowInstallPlugin(const QByteArray &code, const QString &fileName) {
+	const auto info = InspectPlugin(code, fileName);
+	if (!info.error.isEmpty()) {
+		InstallToast(Text(
+			"В плагине ошибка, поставить не получится: ",
+			"The plugin has an error and can't be installed: ") + info.error);
+	} else if (const auto window = Core::App().activeWindow()) {
+		window->show(Box(InstallPluginBox, code, fileName, info));
+	}
+}
+
 } // namespace
+
+bool OpenPluginDocument(
+		not_null<DocumentData*> document,
+		const Data::FileOrigin &origin) {
+	const auto fileName = document->filename();
+	if (!fileName.endsWith(u".nano"_q, Qt::CaseInsensitive)
+		|| document->forbidsFileSave()) {
+		return false;
+	} else if (document->size > kMaxPluginSize) {
+		InstallToast(Text(
+			"Файл слишком большой для плагина.",
+			"The file is too big for a plugin."));
+		return true;
+	}
+	const auto media = document->createMediaView();
+	const auto show = [=] {
+		if (!media->loaded(true)) {
+			return false;
+		}
+		auto code = media->bytes();
+		if (code.isEmpty()) {
+			auto file = QFile(document->filepath(true));
+			if (file.open(QIODevice::ReadOnly)) {
+				code = file.read(kMaxPluginSize);
+			}
+		}
+		if (code.isEmpty()) {
+			InstallToast(Text("Файл не читается.", "Can't read the file."));
+		} else {
+			ShowInstallPlugin(code, fileName);
+		}
+		return true;
+	};
+	if (show()) {
+		return true;
+	}
+	const auto waiting = !document->loading();
+	document->save(origin, QString());
+	if (waiting) {
+		document->session().downloaderTaskFinished(
+		) | rpl::filter([=] {
+			return !document->loading();
+		}) | rpl::take(1) | rpl::on_next([=] {
+			if (!show()) {
+				InstallToast(Text(
+					"Плагин не скачался, попробуй ещё раз.",
+					"The plugin was not downloaded, try again."));
+			}
+		}, document->session().lifetime());
+	}
+	return true;
+}
 
 void AddPluginsButton(
 		not_null<Ui::VerticalLayout*> container,
