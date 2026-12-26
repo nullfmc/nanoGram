@@ -801,6 +801,16 @@ ListWidget::ListWidget(
 	) | rpl::on_next([=](int d) {
 		delegate->listScrollTo(_visibleTop + d, false);
 	}, lifetime());
+
+	Nano::GlassModeChanges() | rpl::on_next([=] {
+		for (const auto &view : _items) {
+			view->itemDataChanged();
+			view->previousInBlocksChanged();
+			view->setPendingResize();
+		}
+		_itemsWidth = 0;
+		updateSize();
+	}, lifetime());
 }
 
 Main::Session &ListWidget::session() const {
@@ -5062,6 +5072,10 @@ void ListWidget::leaveEventHook(QEvent *e) {
 			repaintItem(view);
 			_overState.pointState = PointState::Outside;
 		}
+	}
+	if (Nano::CordMode() && _mouseAction == MouseAction::None) {
+		// the time in the margin is shown only under the cursor
+		repaintItem(base::take(_overElement));
 	}
 	ClickHandler::clearActive();
 	Ui::Tooltip::Hide();

@@ -1960,7 +1960,7 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 	p.setTextPalette(stm->textPalette);
 
 	if (isAttachedToPrevious()
-		&& Element::Hovered() == this
+		&& delegate()->elementUnderCursor(this)
 		&& nanoTimeNearName()) {
 		// the rows below the first one show their time in the margin
 		const auto time = nanoNameTime();
